@@ -18,6 +18,7 @@ import type * as chatRuns from "../chatRuns.js";
 import type * as chefAgents from "../chefAgents.js";
 import type * as creatorRevenue from "../creatorRevenue.js";
 import type * as crons from "../crons.js";
+import type * as demoSeed from "../demoSeed.js";
 import type * as escrow from "../escrow.js";
 import type * as health from "../health.js";
 import type * as http from "../http.js";
@@ -52,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   chefAgents: typeof chefAgents;
   creatorRevenue: typeof creatorRevenue;
   crons: typeof crons;
+  demoSeed: typeof demoSeed;
   escrow: typeof escrow;
   health: typeof health;
   http: typeof http;

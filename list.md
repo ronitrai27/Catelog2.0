@@ -155,3 +155,7 @@ The first card is "Input", the last is "Output". This replaces the "Trigger" car
 Make the pipeline plain JSON from day one. The canvas only draws it. Later, the chef agent's create_pipeline tool produces the same JSON. It's one zod schema, { steps: [{ agentId, mapping }] }, and the canvas and chef share it.
 
 Something for later: @temporalio/client is already installed. A pipeline run fits a Temporal workflow well, with one activity per agent, built-in retries, and a credit check before each step.
+
+===================================================
+
+npx convex run demoSeed:remove
