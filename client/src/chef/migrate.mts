@@ -17,6 +17,6 @@ await saver.setup();
 console.log(`[chef:migrate] ✓ checkpoint tables ready (${Date.now() - t}ms)`);
 await saver.end();
 
-await ensureSearchSchema();
+await ensureSearchSchema({ force: true }); // always the full DDL here: this is where the schema is made
 console.log("[chef:migrate] ✓ search schema ready");
 await searchPool().end();

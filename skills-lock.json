@@ -1,215 +1,263 @@
 {
-  "version": 2,
   "skills": {
     "deep-agents-core": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/deep-agents-core/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "deep-agents-memory": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/deep-agents-memory/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "deep-agents-orchestration": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/deep-agents-orchestration/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "deepagents-python-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/deepagents-python-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "deepagents-typescript-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/deepagents-typescript-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "ecosystem-primer": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/ecosystem-primer/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "eval-engineering": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/eval-engineering/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "hairline-adopt": {
-      "source": "lucasmarkes/hairline",
-      "sourceType": "github",
+      "computedHash": "d4edc63a5894714202043b8b591ad6ef568b1f9ec4f3e8ef003d0765cf55914f",
       "skillPath": "skills/hairline-adopt/SKILL.md",
-      "computedHash": "d4edc63a5894714202043b8b591ad6ef568b1f9ec4f3e8ef003d0765cf55914f"
+      "source": "lucasmarkes/hairline",
+      "sourceType": "github"
     },
     "hairline-create": {
-      "source": "lucasmarkes/hairline",
-      "sourceType": "github",
+      "computedHash": "e594dafa7ac7f2c02939ba7863b46ee4789375931bc53267dec8b2b029cea3a4",
       "skillPath": "skills/hairline-create/SKILL.md",
-      "computedHash": "e594dafa7ac7f2c02939ba7863b46ee4789375931bc53267dec8b2b029cea3a4"
+      "source": "lucasmarkes/hairline",
+      "sourceType": "github"
     },
     "higgsfield-brandkit": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "e7647cd6f6e20426eeafc11b737c0ff4bbcc33776efc29131b2e728500845c33",
       "skillPath": "higgsfield-brandkit/SKILL.md",
-      "computedHash": "e7647cd6f6e20426eeafc11b737c0ff4bbcc33776efc29131b2e728500845c33"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-faceless-video": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "95c4288e64c35e561f8bf6afea57ff52289b8da4c71a519144d9de8a4e2fa125",
       "skillPath": "higgsfield-faceless-video/SKILL.md",
-      "computedHash": "95c4288e64c35e561f8bf6afea57ff52289b8da4c71a519144d9de8a4e2fa125"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-generate": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "20fb9cdafbea6900609e4a7f5e0091ed439ba65131dd59b915ff8202a008ca57",
       "skillPath": "higgsfield-generate/SKILL.md",
-      "computedHash": "20fb9cdafbea6900609e4a7f5e0091ed439ba65131dd59b915ff8202a008ca57"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-marketplace-cards": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "dc920d81d0842e0f5dfb0c22ab3b96b16fb75ae62d33b1b8a3a9529d48d2af6f",
       "skillPath": "higgsfield-marketplace-cards/SKILL.md",
-      "computedHash": "dc920d81d0842e0f5dfb0c22ab3b96b16fb75ae62d33b1b8a3a9529d48d2af6f"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-product-photoshoot": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "cd9bf8f795be535a96852b6d5c5207ddf7238fe4ada06bb226086cac721f741a",
       "skillPath": "higgsfield-product-photoshoot/SKILL.md",
-      "computedHash": "cd9bf8f795be535a96852b6d5c5207ddf7238fe4ada06bb226086cac721f741a"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-soul-id": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "be1abb8875552d0e8a2aa2fb4ac9fd6a3edf55aab55ab4ceb65b611ef037ddf4",
       "skillPath": "higgsfield-soul-id/SKILL.md",
-      "computedHash": "be1abb8875552d0e8a2aa2fb4ac9fd6a3edf55aab55ab4ceb65b611ef037ddf4"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-video-explainer": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "22e3132222b7120768530d385d1513bf678be59677f9363a5177adbbe323a518",
       "skillPath": "higgsfield-video-explainer/SKILL.md",
-      "computedHash": "22e3132222b7120768530d385d1513bf678be59677f9363a5177adbbe323a518"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-websites": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "03f247a262133675f6a573fb6c66f1be8950f4addde18c5fa3499c39dd32ea64",
       "skillPath": "higgsfield-websites/SKILL.md",
-      "computedHash": "03f247a262133675f6a573fb6c66f1be8950f4addde18c5fa3499c39dd32ea64"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
     },
     "higgsfield-youtube-thumbnail": {
-      "source": "higgsfield-ai/skills",
-      "sourceType": "github",
+      "computedHash": "e95fdabc5eb58b61ef75cc844ccde91e0162082a907d5164d260ba201cab2b71",
       "skillPath": "higgsfield-youtube-thumbnail/SKILL.md",
-      "computedHash": "e95fdabc5eb58b61ef75cc844ccde91e0162082a907d5164d260ba201cab2b71"
+      "source": "higgsfield-ai/skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-experiments": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "4772b4c6fb7826567c21e2881b28644ff925a23334a41b73862b536ac85915d6",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-experiments/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-monitoring": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "9f887ed59f25bf74b770148ed6988e9f2b4734c5550726242cc98cc90cfe66b8",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-monitoring/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-tracing": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "e42fc8881d73c1384d9b44264e367dbd1a3f63faa60ded268998372d78293573",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-tracing/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-build-agent": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "b3b13a326cb6ee154a1aec7117153e8df920fec6fc6731a3be841fd97f065c04",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-build-agent/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-dependencies": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-dependencies/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-eval-engineering": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "6375fd644d36f7cd4b894fc83183baca731969221be1ed101cc111f3a10c6e6c",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-eval-engineering/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-fundamentals": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-fundamentals/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-managed-deep-agents": {
+      "commit": "6c72e573fe8b45edf8f14141811cea6b23a331d2",
+      "computedHash": "9b3ced35a71778bb7b9e8f7edeee772233f80dc09d3bdf737b8a37f06860e45a",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-managed-deep-agents/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-middleware": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-middleware/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-python-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-python-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-rag": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-rag/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langchain-typescript-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langchain-typescript-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-cli": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-cli/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-decision-models": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-decision-models/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-fundamentals": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-fundamentals/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-human-in-the-loop": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-human-in-the-loop/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-persistence": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-persistence/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-python-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-python-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-typescript-quickstart": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/langgraph-typescript-quickstart/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "managed-deep-agents": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/managed-deep-agents/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "swarm": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "config/skills/swarm/SKILL.md",
-      "computedHash": ""
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "temporal-cloud": {
-      "source": "temporalio/skill-temporal-cloud",
-      "sourceType": "github",
+      "computedHash": "3124ed6c992d61fe84ccf4cb3b5fb4a3e58efafac403bcd155b2d3d895acd857",
       "skillPath": "SKILL.md",
-      "computedHash": "3124ed6c992d61fe84ccf4cb3b5fb4a3e58efafac403bcd155b2d3d895acd857"
+      "source": "temporalio/skill-temporal-cloud",
+      "sourceType": "github"
     },
     "temporal-developer": {
-      "source": "temporalio/skill-temporal-developer",
-      "sourceType": "github",
+      "computedHash": "257891ac9256298dfc431268296d5a4fd65908024d985aed276319e0b283076b",
       "skillPath": "SKILL.md",
-      "computedHash": "257891ac9256298dfc431268296d5a4fd65908024d985aed276319e0b283076b"
+      "source": "temporalio/skill-temporal-developer",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "convex/react";
-import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
@@ -27,6 +27,7 @@ import {
   CodeBlockTitle,
 } from "@/components/ui/code-block";
 import { ChefBlocks, ThinkingMatrix, type Block } from "./chef-blocks";
+import { TraceScope, useTraceOpen } from "./trace-state";
 import { ChefMarkdown } from "./chef-markdown";
 import { Tip } from "./tip";
 import { RunDoneActions, RunProposalCard, type HitlAnswer, type ProposalView } from "./chef-run-card";
@@ -74,10 +75,39 @@ export function useChefChat(chatId: string | null) {
   const [traces, setTraces] = useState<Record<string, Step[]>>({});
   const [blocks, setBlocks] = useState<Record<string, Block[]>>({});
   const [busy, setBusy] = useState(false);
+  /** Turns that failed, by user message id: shown in the chat as an error bubble with a Retry button. */
+  const [errors, setErrors] = useState<Record<string, { message: string; detail?: string }>>({});
   /** Ids removed by a rewind: hidden right away, before Convex catches up. */
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   /** The request in flight, so Stop can abort it. */
   const inflight = useRef<AbortController | null>(null);
+  /**
+   * Background compaction, UI only: a small chip while the older messages are being summarised after a turn.
+   * Never part of the messages, never saved, never sent to the agent.
+   */
+  const [compaction, setCompaction] = useState<"idle" | "running" | "done">("idle");
+  const compactionWatch = useRef<AbortController | null>(null);
+  const watchCompaction = useCallback(async (cid: string) => {
+    compactionWatch.current?.abort();
+    const ac = new AbortController();
+    compactionWatch.current = ac;
+    try {
+      const started = await fetch(`/api/chef/${cid}/compaction?phase=start`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null));
+      if (!started?.running) return;
+      setCompaction("running");
+      await fetch(`/api/chef/${cid}/compaction?phase=end`, { signal: ac.signal });
+      setCompaction("done");
+      setTimeout(() => {
+        if (compactionWatch.current === ac) setCompaction("idle");
+      }, 3500);
+    } catch {
+      if (!ac.signal.aborted) setCompaction("idle");
+    }
+  }, []);
+  useEffect(() => {
+    setCompaction("idle");
+    return () => compactionWatch.current?.abort();
+  }, [chatId]);
 
   // Clear: no chat selected means nothing left over from the last one
   useEffect(() => {
@@ -85,6 +115,7 @@ export function useChefChat(chatId: string | null) {
       setLocal([]);
       setTraces({});
       setBlocks({});
+      setErrors({});
       setHidden(new Set());
     }
   }, [chatId]);
@@ -189,11 +220,15 @@ export function useChefChat(chatId: string | null) {
             { id, role: "user", kind: "text", text, createdAt: Date.now() },
           ],
     );
+    setErrors(({ [id]: _cleared, ...rest }) => rest);
     setTraces((t) => ({
       ...t,
-      [id]: [{ id: "check", label: "Checking query", status: "running", startedAt: Date.now() }],
+      // the server replaces this with the real time it took, then streams "Checking query" when the guard runs
+      [id]: [{ id: "load", label: "Loading chat", status: "running", startedAt: Date.now() }],
     }));
     setBusy(true);
+    compactionWatch.current?.abort(); // a new question hides the chip
+    setCompaction("idle");
     const ac = new AbortController();
     inflight.current = ac;
 
@@ -215,9 +250,11 @@ export function useChefChat(chatId: string | null) {
           [id]: i === -1 ? [...list, next] : list.map((b, j) => (j === i ? (merge ? merge(b) : next) : b)),
         };
       });
-    const fail = (message: string) => {
+    const fail = (message: string, detail?: string) => {
       setTraces(({ [id]: _drop, ...rest }) => rest);
       setBlocks(({ [id]: _gone, ...rest }) => rest);
+      // the same message goes into the chat itself, under the question, with a Retry button
+      setErrors((e) => ({ ...e, [id]: { message, detail } }));
       toast.error(message, {
         action: {
           label: "Retry",
@@ -277,11 +314,8 @@ export function useChefChat(chatId: string | null) {
         return;
       }
       if (!res.ok || !res.body) {
-        fail(
-          res.status === 401
-            ? "Please sign in again."
-            : "Couldn't reach the chef. Please try again.",
-        );
+        const err = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+        fail(err?.error ?? (res.status === 401 ? "Please sign in again." : "Couldn't reach the chef. Please try again."), err?.detail);
         return;
       }
       const reader = res.body.getReader();
@@ -334,6 +368,10 @@ export function useChefChat(chatId: string | null) {
             const p = payload as Omit<Extract<Block, { kind: "agents" }>, "kind">;
             putBlock({ kind: "agents", ...p });
           }
+          if (event === "skills") {
+            const p = payload as Omit<Extract<Block, { kind: "skills" }>, "kind">;
+            putBlock({ kind: "skills", ...p });
+          }
           if (event === "runs") {
             const p = payload as Omit<Extract<Block, { kind: "runs" }>, "kind">;
             putBlock({ kind: "runs", ...p });
@@ -365,11 +403,10 @@ export function useChefChat(chatId: string | null) {
                   ],
             );
           }
-          if (event === "error")
-            fail(
-              (payload as { message?: string }).message ??
-                "Something went wrong.",
-            );
+          if (event === "error") {
+            const p = payload as { message?: string; detail?: string };
+            fail(p.message ?? "Something went wrong. Please try again.", p.detail);
+          }
         }
       }
     } catch {
@@ -378,8 +415,9 @@ export function useChefChat(chatId: string | null) {
     } finally {
       if (inflight.current === ac) inflight.current = null;
       setBusy(false);
+      if (!ac.signal.aborted) void watchCompaction(targetChatId);
     }
-  }, []);
+  }, [watchCompaction]);
 
   /**
    * Rewind to just before this user message: the chef's history (LangGraph checkpoint) and the chat both go back,
@@ -408,7 +446,15 @@ export function useChefChat(chatId: string | null) {
     [chatId, messages],
   );
 
-  return { messages, traces: allTraces, blocks: allBlocks, busy, send, stop, rewind, answer, openProposal };
+  /** Send the same question again (same id, so nothing is duplicated). */
+  const retry = useCallback(
+    (m: ChatMsg) => {
+      if (chatId) void send(chatId, m.text, m.id);
+    },
+    [chatId, send],
+  );
+
+  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, compaction, send, stop, rewind, answer, retry, openProposal };
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -486,29 +532,22 @@ function StepTrace({ steps, pending, children }: { steps: Step[]; pending: boole
     const iv = setInterval(() => setTick(Date.now()), 100);
     return () => clearInterval(iv);
   }, [running]);
+  // One tree for the whole turn (running and done), so nothing remounts when the answer lands. Open while it works and
+  // folded when done, until the user opens or closes it: their choice is kept (trace-state) and wins from then on.
+  const [open, setOpen] = useTraceOpen("steps", running);
   const total = steps.reduce((m, s) => m + (s.durationMs ?? 0), 0);
-  if (running) {
-    return (
-      <Trace>
-        {steps.map((s) => (
-          <StepLine key={s.id} s={s} tick={tick} />
-        ))}
-        {children}
-      </Trace>
-    );
-  }
+  const current = steps.find((s) => s.status === "running");
+  const failed = steps.some((s) => s.status === "error");
   return (
     <Trace>
-      <TraceCollapsible>
+      <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
-          <TraceLine status={steps.some((s) => s.status === "error") ? "error" : undefined}>
-            <TraceIcon>
-              <Check />
-            </TraceIcon>
+          <TraceLine status={running ? "running" : failed ? "error" : undefined}>
+            <TraceIcon>{running ? <ThinkingMatrix /> : <Check />}</TraceIcon>
             <TraceTitle>
-              Processed in {steps.length} step{steps.length === 1 ? "" : "s"}
+              {running ? (current?.label ?? "Working") : `Processed in ${steps.length} step${steps.length === 1 ? "" : "s"}`}
             </TraceTitle>
-            {total > 0 && <TraceDescription>{fmtMs(total)}</TraceDescription>}
+            {!running && total > 0 && <TraceDescription>{fmtMs(total)}</TraceDescription>}
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
@@ -524,12 +563,68 @@ function StepTrace({ steps, pending, children }: { steps: Step[]; pending: boole
   );
 }
 
+/** A failed turn, in the chat: what happened in plain words and a Retry button (also on a chat reloaded with no reply). */
+function ErrorBubble({ message, detail, onRetry, disabled }: { message: string; detail?: string; onRetry: () => void; disabled?: boolean }) {
+  return (
+    <Message>
+      <MessageContent>
+        <div role="alert" className="flex max-w-md flex-col gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 px-3.5 py-3">
+          <div className="flex items-start gap-2">
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="text-[12px] font-medium leading-snug text-foreground">The chef couldn&apos;t answer</p>
+              <p className="text-[12px] leading-relaxed text-muted-foreground">{message}</p>
+              {detail && <p className="mt-1 break-words font-mono text-[10px] leading-snug text-muted-foreground/80">{detail}</p>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={disabled}
+            className="inline-flex h-7 w-fit items-center gap-1.5 rounded-lg border bg-background px-2.5 text-[12px] font-medium transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+          >
+            <RotateCcw className="size-3" />
+            Retry
+          </button>
+        </div>
+      </MessageContent>
+    </Message>
+  );
+}
+
 const iconBtn =
   "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
 
-/** Under a finished reply: time taken, copy, rewind, like and dislike (the votes are a UI demo, not saved). */
-function ReplyFooter({ m, onRewind }: { m: ChatMsg; onRewind?: () => void }) {
-  const [vote, setVote] = useState<"up" | "down" | null>(null);
+/**
+ * Under a finished reply: time taken, copy, rewind, like and dislike. A vote is saved to Convex (chef_feedback) in the
+ * background: the button flips at once and nothing waits on the save; a failed save is only logged.
+ */
+function ReplyFooter({
+  m,
+  chatId,
+  savedVote,
+  onRewind,
+}: {
+  m: ChatMsg;
+  chatId?: string | null;
+  savedVote?: "up" | "down";
+  onRewind?: () => void;
+}) {
+  const [vote, setVoteState] = useState<"up" | "down" | null>(savedVote ?? null);
+  // the saved vote arrives after the first render (reload): adopt it unless the user already clicked
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!touched.current && savedVote) setVoteState(savedVote);
+  }, [savedVote]);
+  const saveVote = useMutation(api.chefFeedback.vote);
+  const setVote = (next: "up" | "down" | null) => {
+    touched.current = true;
+    setVoteState(next);
+    if (!chatId) return;
+    void saveVote({ chatId, messageId: m.id, vote: next, replyText: m.text.slice(0, 20_000) }).catch((e) =>
+      console.warn("[chef] saving the vote failed:", e instanceof Error ? e.message : e),
+    );
+  };
   return (
     <MessageFooter className="mt-1 gap-1">
       {m.durationMs !== undefined && (
@@ -575,6 +670,9 @@ export function ChefMessages({
   traces,
   blocks,
   busy,
+  errors,
+  compaction,
+  onRetry,
   onSelectAgent,
   onAnswer,
   onRewind,
@@ -587,6 +685,12 @@ export function ChefMessages({
   traces: Record<string, Step[]>;
   blocks: Record<string, Block[]>;
   busy: boolean;
+  /** Failed turns by user message id. */
+  errors: Record<string, { message: string; detail?: string }>;
+  /** Background compaction state (UI only): a small chip under the messages. */
+  compaction?: "idle" | "running" | "done";
+  /** Send a failed question again. */
+  onRetry: (userMsg: ChatMsg) => void;
   /** The user confirmed an agent in the picker: send this as their message. */
   onSelectAgent: (message: string) => void;
   /** Rewind to just before the user message that led to this reply. */
@@ -595,6 +699,8 @@ export function ChefMessages({
   rewindDisabled?: boolean;
 }) {
   const last = messages.at(-1);
+  /** This user's saved thumbs in this chat (messageId -> vote), so a reload shows them. */
+  const votes = useQuery(api.chefFeedback.forChat, chatId ? { chatId } : "skip");
   // checking / reasoning and nothing said back yet
   const waiting = busy && last?.role === "user";
   const end = useRef<HTMLDivElement>(null);
@@ -633,13 +739,23 @@ export function ChefMessages({
             </Message>
             {/* tools and thinking live under the "Processed in N steps" parent; pickers and tables stay below it */}
             {traces[m.id] ? (
-              <StepTrace steps={traces[m.id]} pending={waiting && m.id === last?.id && !blocks[m.id]?.length}>
-                {blocks[m.id]?.length ? <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="process" /> : null}
-              </StepTrace>
+              <TraceScope.Provider value={m.id}>
+                <StepTrace steps={traces[m.id]} pending={waiting && m.id === last?.id && !blocks[m.id]?.length}>
+                  {blocks[m.id]?.length ? <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="process" /> : null}
+                </StepTrace>
+              </TraceScope.Provider>
             ) : blocks[m.id]?.length ? (
-              <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="process" />
+              <TraceScope.Provider value={m.id}>
+                <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="process" />
+              </TraceScope.Provider>
             ) : null}
             {blocks[m.id]?.length ? <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="content" /> : null}
+            {errors[m.id] ? (
+              <ErrorBubble message={errors[m.id].message} detail={errors[m.id].detail} onRetry={() => onRetry(m)} disabled={busy} />
+            ) : m.id === last?.id && !busy && (!traces[m.id] || traces[m.id].some((s) => s.status === "error")) ? (
+              // a reloaded chat whose last question never got a reply
+              <ErrorBubble message="No reply came back for this question. Please try again." onRetry={() => onRetry(m)} disabled={busy} />
+            ) : null}
           </div>
         ) : m.kind === "proposal" ? (
           m.proposal && chatId ? (
@@ -660,6 +776,8 @@ export function ChefMessages({
               {m.kind !== "run_done" && !(busy && m.id === last?.id && m.durationMs === undefined) && (
                 <ReplyFooter
                   m={m}
+                  chatId={chatId}
+                  savedVote={votes?.[m.id]}
                   onRewind={
                     onRewind && !busy && !rewindDisabled && askedBy.get(m.id)
                       ? () => onRewind(askedBy.get(m.id) as ChatMsg)
@@ -670,6 +788,21 @@ export function ChefMessages({
             </MessageContent>
           </Message>
         ),
+      )}
+      {compaction && compaction !== "idle" && (
+        <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 py-1 text-xs text-muted-foreground">
+          {compaction === "running" ? (
+            <>
+              <span className="size-3 animate-spin rounded-full border-2 border-violet-200 border-t-violet-600" />
+              Compacting earlier messages…
+            </>
+          ) : (
+            <>
+              <Check className="size-3.5 text-violet-600" />
+              Earlier messages compacted
+            </>
+          )}
+        </div>
       )}
       <div ref={end} />
     </div>

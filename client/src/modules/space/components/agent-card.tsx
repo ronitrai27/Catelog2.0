@@ -130,7 +130,7 @@ export function AgentCard({
       </div>
 
       <div className="flex items-center justify-between gap-3 pt-4 mt-auto border-t border-border">
-        <ModelLogos models={agent.models} />
+        {agent.selfHosted ? <span /> : <ModelLogos models={agent.models} />}
         <div className="text-right min-w-0">
           {tiers.length > 0 ? (
             <p

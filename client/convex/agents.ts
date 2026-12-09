@@ -1,6 +1,7 @@
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
+import { reindexAgent } from "./pipeline";
 import { validateTags } from "../src/lib/agent-tags";
 import { priceSummary, type PlanMicros } from "../src/lib/agent-display";
 import { sameVersion, SAME_VERSION_MESSAGE } from "../src/lib/agent-version";
@@ -240,6 +241,7 @@ export const register = mutation({
       args.tags.map((tagId) => ctx.db.insert("agent_tags", { agentId, tagId })),
     );
 
+    await reindexAgent(ctx, agentId);
     return { agentId, slug, name };
   },
 });
@@ -460,6 +462,7 @@ export const reRegister = mutation({
       healthFailures: 0,
       updatedAt: now,
     });
+    await reindexAgent(ctx, agent._id);
     return { agentId: agent._id, slug: agent.slug, name: agent.name, version, previousVersion: agent.version };
   },
 });

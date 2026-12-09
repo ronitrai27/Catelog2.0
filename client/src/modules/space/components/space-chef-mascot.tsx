@@ -249,6 +249,19 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
   //   };
   // }, []);
 
+  // "Build with Chef" on the pipeline page leaves a starter sentence here; take it once and focus the input
+  useEffect(() => {
+    try {
+      const prefill = sessionStorage.getItem("catelog:chef-prefill");
+      if (!prefill) return;
+      sessionStorage.removeItem("catelog:chef-prefill");
+      setPromptInput(prefill);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } catch {
+      /* storage unavailable: nothing to prefill */
+    }
+  }, []);
+
   const handleSelectRecipe = (recipePrompt: string) => {
     setPromptInput(recipePrompt);
     if (inputRef.current) {
@@ -410,6 +423,9 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
               traces={chat.traces}
               blocks={chat.blocks}
               busy={chat.busy}
+              errors={chat.errors}
+              compaction={chat.compaction}
+              onRetry={chat.retry}
               onSelectAgent={sendMessage}
               onRewind={handleRewind}
               rewindDisabled={!!chat.openProposal}

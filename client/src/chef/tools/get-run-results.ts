@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import { chefRequest } from "./context";
+import { asTransient } from "./transient";
 
 export const GetRunResultsArgs = z.object({
   // First on purpose: streamed as the "thinking" line, like the other tools.
@@ -26,7 +27,18 @@ export async function getRunResults(rawArgs: unknown): Promise<GetRunResultsResu
 
   try {
     const r = await req.convex.query(api.chatRuns.runResult, { chatId: req.chatId, runId: parsed.data.runId?.trim() || undefined });
-    if (!r) return { ok: false, text: "No such finished run was found for this user. Say so plainly; do not guess." };
+    if (!r.found) {
+      const l = r.latest;
+      const latest = l ? ` The user's latest run is ${l.agentName} (${l.status}, started ${new Date(l.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC, id ${l.id}).` : "";
+      const why: Record<typeof r.reason, string> = {
+        not_signed_in: "The user is not signed in here, so their runs cannot be read. Tell them to sign in, then ask again.",
+        no_runs: "The user has not run any agent yet, so there is no last run. Say so plainly and offer to find an agent to run.",
+        none_finished: `The user has runs, but none has finished yet.${latest} Say so plainly: it is still in progress or waiting for input, and they can ask again when it ends.`,
+        run_not_found: "No run with that id belongs to this user. Say so plainly, and offer to list their recent runs instead.",
+      };
+      // an empty history is a valid answer, not a tool failure
+      return { ok: true, text: why[r.reason] };
+    }
 
     const secs = r.durationMs !== null ? `${(r.durationMs / 1000).toFixed(1)}s` : "unknown";
     const out = r.outputJson;
@@ -48,6 +60,6 @@ export async function getRunResults(rawArgs: unknown): Promise<GetRunResultsResu
     };
   } catch (e) {
     console.error("[chef:get_run_results] failed:", e instanceof Error ? e.message : e);
-    return { ok: false, text: "Reading the run failed because of a temporary error. Tell the user briefly and offer to try again." };
+    return asTransient({ ok: false, text: "Reading the run failed because of a temporary error. Tell the user briefly and offer to try again." });
   }
 }

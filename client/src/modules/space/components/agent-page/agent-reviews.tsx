@@ -152,10 +152,10 @@ function Avatar({ src, name }: { src: string | null; name: string }) {
     <img
       src={src}
       alt={name}
-      className="size-12 shrink-0 rounded-full object-cover"
+      className="size-8 shrink-0 rounded-full object-cover"
     />
   ) : (
-    <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-base font-medium text-muted-foreground">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   );
@@ -230,57 +230,50 @@ function ReviewRow({
   onLike: () => void;
   onDelete: () => void;
 }) {
+  const [open, setOpen] = React.useState(false);
+  const long = r.comment.length > 150 || r.comment.split("\n").length > 2;
   return (
-    <li className="flex gap-4 py-1! first:pt-0">
+    <li className="flex gap-3 px-4 py-2.5">
       <Avatar src={r.userAvatar} name={r.userName} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
-            <p className="truncate text-sm font-semibold text-foreground">
-              {r.userName}
-            </p>
+            <p className="truncate text-[13px] font-semibold text-foreground">{r.userName}</p>
             {r.isOwner && (
-              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
                 Owner
               </span>
             )}
+            <Stars value={r.rating} size="size-3" />
+            <span className="text-[11px] font-medium tabular-nums text-foreground">{r.rating.toFixed(1)}</span>
           </div>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {fmtDate(r.createdAt)}
-          </span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">{fmtDate(r.createdAt)}</span>
         </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+        <p
+          className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-snug text-muted-foreground ${open ? "" : "line-clamp-2"}`}
+        >
           {r.comment}
         </p>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold tabular-nums text-foreground">
-              {r.rating.toFixed(1)}
-            </span>
-            <Stars value={r.rating} />
-          </div>
-          <div className="flex items-center gap-3 text-xs text-foreground">
-            {r.isMine && (
-              <button
-                type="button"
-                onClick={onDelete}
-                className="inline-flex items-center gap-1 hover:text-destructive"
-              >
-                <Trash2 className="size-4" /> Delete
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onLike}
-              aria-pressed={liked}
-              className={`inline-flex items-center gap-1.5 hover:text-primary ${liked ? "text-yellow-500" : ""}`}
-            >
-              <ThumbsUp
-                className={`size-4 ${liked ? "fill-yellow-500/20" : ""}`}
-              />
-              <span className="tabular-nums">{r.likes}</span>
+        <div className="mt-1 flex items-center gap-3 text-[11px] text-foreground">
+          <button
+            type="button"
+            onClick={onLike}
+            aria-pressed={liked}
+            className={`inline-flex items-center gap-1 hover:text-primary ${liked ? "text-yellow-500" : ""}`}
+          >
+            <ThumbsUp className={`size-3 ${liked ? "fill-yellow-500/20" : ""}`} />
+            <span className="tabular-nums">{r.likes}</span>
+          </button>
+          {long && (
+            <button type="button" onClick={() => setOpen((o) => !o)} className="text-muted-foreground hover:text-foreground">
+              {open ? "Show less" : "Read more"}
             </button>
-          </div>
+          )}
+          {r.isMine && (
+            <button type="button" onClick={onDelete} className="inline-flex items-center gap-1 hover:text-destructive">
+              <Trash2 className="size-3" /> Delete
+            </button>
+          )}
         </div>
       </div>
     </li>
@@ -379,14 +372,14 @@ export function AgentReviews({
   const hasSummary = ratingAvg !== undefined && ratingCount !== undefined;
   return (
     <div className="overflow-hidden rounded-sm border border-neutral-300 bg-white dark:bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-300 bg-neutral-50 px-5 py-4 dark:bg-muted/40">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-300 bg-neutral-50 px-4 py-2.5 dark:bg-muted/40">
         {hasSummary ? (
           <div className="flex items-center gap-3">
-            <span className="text-3xl font-semibold tabular-nums leading-none text-foreground">
+            <span className="text-2xl font-semibold tabular-nums leading-none text-foreground">
               {ratingCount > 0 ? ratingAvg.toFixed(1) : "–"}
             </span>
-            <div className="space-y-1">
-              <Stars value={ratingCount > 0 ? ratingAvg : 0} />
+            <div className="space-y-0.5">
+              <Stars value={ratingCount > 0 ? ratingAvg : 0} size="size-3.5" />
               <p className="text-xs text-muted-foreground">
                 {ratingCount > 0 ? `${ratingCount} review${ratingCount === 1 ? "" : "s"}` : "No reviews yet"}
               </p>
@@ -410,13 +403,11 @@ export function AgentReviews({
           </p>
         </div>
       ) : (
-        <div className="max-h-[32rem] divide-y divide-neutral-300 overflow-y-auto scrollbar-thin">
+        <ul className="max-h-[32rem] divide-y divide-neutral-200 overflow-y-auto scrollbar-thin dark:divide-border">
           {items.map((r) => (
-            <ul key={r.id} className="px-5 py-4">
-              <ReviewRow r={r} liked={liked.has(r.id)} onLike={() => onLike(r)} onDelete={() => onDelete(r)} />
-            </ul>
+            <ReviewRow key={r.id} r={r} liked={liked.has(r.id)} onLike={() => onLike(r)} onDelete={() => onDelete(r)} />
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );

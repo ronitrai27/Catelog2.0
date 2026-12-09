@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
+import { asTransient } from "./transient";
 import { chefRequest } from "./context";
 
 export const ListMyRunsArgs = z.object({
@@ -53,6 +54,6 @@ export async function listMyRuns(rawArgs: unknown): Promise<ListMyRunsResult> {
     };
   } catch (e) {
     console.error("[chef:list_my_runs] failed:", e instanceof Error ? e.message : e);
-    return { ok: false, text: "Loading the run history failed because of a temporary error. Tell the user briefly and offer to try again." };
+    return asTransient({ ok: false, text: "Loading the run history failed because of a temporary error. Tell the user briefly and offer to try again." });
   }
 }

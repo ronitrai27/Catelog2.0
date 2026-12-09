@@ -24,11 +24,16 @@ import {
 import { AgentLogo } from "./agent-logo";
 
 const FALLBACK_CHIPS = [
-  "cold email",
-  "Reports",
-  "plagiarism",
-  "lead generation",
+  { id: "email-marketing", label: "cold email" },
+  { id: "content-writing", label: "Reports" },
+  { id: "plagiarism-check", label: "plagiarism" },
+  { id: "lead-generation", label: "lead generation" },
 ];
+
+/** Chip rows are cut at two lines: 24px chips + 6px gap. Anything that does not fit is simply not shown. */
+const TWO_LINES = "max-h-[54px] overflow-hidden";
+const CHIP =
+  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[10px] leading-none transition-colors hover:bg-muted";
 const RECENT_KEY = "catelog:recent-agents";
 const MAX_RECENT = 6;
 
@@ -54,7 +59,7 @@ function saveRecent(id: string) {
 
 function Keycap({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded! border border-border bg-background px-1.5 text-[11px] font-medium  shadow-[0_1px_0_0_var(--border)]">
+    <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded! border border-border bg-background px-1.5 text-[10px] font-medium  shadow-[0_1px_0_0_var(--border)]">
       {children}
     </kbd>
   );
@@ -87,9 +92,9 @@ function Row({
       <AgentLogo
         name={agent.name}
         logoUrl={agent.logoUrl}
-        className="size-9 rounded-xl text-sm"
+        className="size-9 rounded-xl text-xs"
       />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
         {highlightParts(agent.name, query).map((p, i) =>
           p.mark ? (
             <mark
@@ -104,14 +109,18 @@ function Row({
         )}
       </span>
       <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
-        {agent.tags.slice(0, 2).map((id) => (
-          <span
-            key={id}
-            className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] text-muted-foreground"
-          >
-            {tagById(id)?.label ?? id}
-          </span>
-        ))}
+        {agent.tags.slice(0, 2).map((id) => {
+          const Icon = tagIcon(id);
+          return (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] text-muted-foreground"
+            >
+              <Icon className="size-2.5" />
+              {tagById(id)?.label ?? id}
+            </span>
+          );
+        })}
       </span>
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs tabular-nums text-foreground">
         <Star
@@ -151,7 +160,7 @@ function SkillRow({
       <span className="flex size-9 shrink-0 items-center justify-center">
         <SkillLogo color={skill.logoColor} className="h-9 w-auto" />
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
         {highlightParts(skill.name, query).map((p, i) =>
           p.mark ? (
             <mark key={i} className="rounded-sm bg-amber-200/70 px-0.5 text-foreground dark:bg-amber-400/30">
@@ -163,11 +172,15 @@ function SkillRow({
         )}
       </span>
       <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
-        {skill.tags.slice(0, 2).map((id) => (
-          <span key={id} className="rounded-full border border-neutral-300 bg-white px-2 py-0.5 text-[10px] text-black">
-            {SKILL_CATEGORIES.find((c) => c.id === id)?.label ?? id}
-          </span>
-        ))}
+        {skill.tags.slice(0, 2).map((id) => {
+          const Icon = tagIcon(id);
+          return (
+            <span key={id} className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-2 py-0.5 text-[10px] text-black">
+              <Icon className="size-2.5" />
+              {SKILL_CATEGORIES.find((c) => c.id === id)?.label ?? id}
+            </span>
+          );
+        })}
       </span>
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs tabular-nums text-foreground">
         <Star className="size-3.5 fill-amber-400 text-amber-400" strokeWidth={1.5} />
@@ -339,9 +352,9 @@ export function AgentSearch() {
       for (const t of a.tags) count.set(t, (count.get(t) ?? 0) + 1);
     const top = [...count.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
-      .map(([id]) => tagById(id)?.label)
-      .filter((x): x is string => !!x);
+      .slice(0, 14)
+      .map(([id]) => ({ id, label: tagById(id)?.label }))
+      .filter((x): x is { id: string; label: string } => !!x.label);
     return top.length >= 3 ? top : FALLBACK_CHIPS;
   }, [catalog]);
 
@@ -449,7 +462,7 @@ export function AgentSearch() {
           role="combobox"
           aria-expanded={open}
           aria-controls="agent-search-list"
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
         />
         {q ? (
           <button
@@ -496,7 +509,7 @@ export function AgentSearch() {
                           setOpen(false);
                           openRun(run.id);
                         }}
-                        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg! px-3 py-2 text-left text-sm hover:bg-muted"
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg! px-3 py-2 text-left text-xs hover:bg-muted"
                       >
                         <span className="min-w-0 truncate font-medium">
                           Open {run.agentName}
@@ -512,25 +525,41 @@ export function AgentSearch() {
                 )}
 
                 <Heading>Try searching for</Heading>
-                <div className="flex flex-wrap gap-2 px-3 pb-2">
-                  {chips.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => {
-                        setQ(c);
-                        input.current?.focus();
-                      }}
-                      className="cursor-pointer rounded-full border border-border bg-white dark:bg-card px-3.5 py-1.5 text-[10px] text-foreground transition-colors hover:bg-muted"
-                    >
-                      {c}
-                    </button>
-                  ))}
+                <div className={`flex flex-wrap gap-1.5 px-3 pb-2 ${TWO_LINES}`}>
+                  {chips.map((c) => {
+                    const Icon = tagIcon(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setQ(c.label);
+                          input.current?.focus();
+                        }}
+                        className={`${CHIP} border-border bg-white text-foreground dark:bg-card`}
+                      >
+                        <Icon className="size-3 text-muted-foreground" />
+                        {c.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <Heading>Skill categories</Heading>
-                <div className="flex flex-wrap gap-2 px-3 pb-2">
-                  {SKILL_CATEGORIES.slice(0, 10).map((c) => {
+                <div className="flex items-baseline justify-between pr-3">
+                  <Heading>Skill categories</Heading>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      router.push("/space/marketplace?kind=skill");
+                    }}
+                    className="cursor-pointer text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    All skills →
+                  </button>
+                </div>
+                <div className={`flex flex-wrap gap-1.5 px-3 pb-2 ${TWO_LINES}`}>
+                  {SKILL_CATEGORIES.map((c) => {
                     const Icon = tagIcon(c.id);
                     return (
                       <button
@@ -542,23 +571,13 @@ export function AgentSearch() {
                           input.current?.blur();
                           router.push(`/space/marketplace?kind=skill&tag=${c.id}`);
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-[10px] text-black transition-colors hover:bg-muted"
+                        className={`${CHIP} border-neutral-300 bg-white text-black`}
                       >
                         <Icon className="size-3 text-neutral-800" />
                         {c.label}
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      router.push("/space/marketplace?kind=skill");
-                    }}
-                    className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-[10px] text-black transition-colors hover:bg-muted"
-                  >
-                    All skills →
-                  </button>
                 </div>
 
                 {catalog === undefined && <SkeletonRows />}
@@ -642,7 +661,7 @@ export function AgentSearch() {
 
             {noResults && (
               <div className="px-3 py-8 text-center">
-                <p className="text-sm font-medium text-foreground">
+                <p className="text-xs font-medium text-foreground">
                   Nothing found currently
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">

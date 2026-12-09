@@ -1,6 +1,46 @@
 import { ConvexError, v } from "convex/values";
 import { query } from "./_generated/server";
 
+
+const clip = (t: string | undefined, n: number) => (!t ? undefined : t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+/**
+ * Where an agent runs. "marketplace": Catelog runs it (SDK or n8n webhook), so it can be proposed and run here.
+ * "self_hosted": an open-source listing the user installs and runs themselves; Catelog never runs it.
+ * Repo details are cut short on purpose: the chef never reads a whole README or setup guide.
+ */
+function hostingOf(a: {
+  selfHosted?: boolean;
+  platform?: string;
+  openSource?: {
+    repoUrl: string;
+    license?: string;
+    runtime: string[];
+    frameworks: string[];
+    installCommand?: string;
+    setupGuide?: string;
+  };
+}) {
+  if (!a.selfHosted) {
+    return { hosting: "marketplace" as const, build: a.platform === "n8n" ? ("n8n" as const) : ("sdk" as const), selfHost: null };
+  }
+  const o = a.openSource;
+  return {
+    hosting: "self_hosted" as const,
+    build: "open_source" as const,
+    selfHost: o
+      ? {
+          repoUrl: o.repoUrl,
+          license: o.license ?? null,
+          runtime: o.runtime.slice(0, 4),
+          frameworks: o.frameworks.slice(0, 4),
+          installCommand: clip(o.installCommand, 160) ?? null,
+          setupSummary: clip(o.setupGuide?.replace(/\s+/g, " ").trim(), 280) ?? null,
+        }
+      : null,
+  };
+}
+
 /**
  * Facts the chef ranks agents on, for the ids the search index returned. The index can lag behind Convex, so every
  * agent is re-checked here: archived and suspended agents are dropped before the model ever sees them
@@ -54,6 +94,7 @@ export const enrich = query({
         avgLatencyMs: stats && stats.totalRuns > 0 ? Math.round(stats.totalLatencyMs / stats.totalRuns) : null,
         pricingShape,
         priceFromMicros,
+        ...hostingOf(a),
       });
     }
     return out;
@@ -132,6 +173,7 @@ export const details = query({
         lastRunAt: stats?.lastRunAt ?? null,
         pricing,
         createdAt: a.createdAt,
+        ...hostingOf(a),
       });
     }
     return out;
@@ -155,6 +197,8 @@ export const listForIndex = query({
         description: a.description,
         tags: a.tags,
         capabilities: a.keyCapabilities ?? [],
+        ratingAvg: a.ratingAvg ?? 0,
+        ratingCount: a.ratingCount ?? 0,
       }));
   },
 });
@@ -176,6 +220,7 @@ export const listForSearch = query({
         logoUrl: a.logoUrl,
         tags: a.tags,
         models: a.models.map((m) => m.id),
+        selfHosted: a.selfHosted ?? false,
         ratingAvg: a.ratingAvg ?? 0,
         ratingCount: a.ratingCount ?? 0,
         blurb: `${a.description} ${(a.keyCapabilities ?? []).join(" ")}`.slice(0, 320),

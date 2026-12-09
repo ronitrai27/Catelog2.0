@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
+import { asTransient } from "./transient";
 import { chefRequest } from "./context";
 import { lookupByName } from "./find-agents";
 
@@ -92,6 +93,6 @@ export async function proposeRun(rawArgs: unknown, proposalIdOverride?: string):
     if (msg === "SEARCH_NOT_CONFIGURED") return fail("Agent lookup is not configured on the server. Tell the user running is unavailable right now.");
     // a retry after a slow first attempt: that attempt already put the card up
     if (/already exists|DUPLICATE/i.test(msg)) return fail("The approval card for this run is already shown above. Tell the user to approve or deny it there.");
-    return fail("Preparing the run failed because of a temporary error. Tell the user briefly and offer to try again.");
+    return asTransient(fail("Preparing the run failed because of a temporary error. Tell the user briefly and offer to try again."));
   }
 }

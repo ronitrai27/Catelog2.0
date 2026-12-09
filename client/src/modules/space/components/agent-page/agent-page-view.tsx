@@ -1,15 +1,14 @@
 import { AgentLogo } from "../agent-logo";
 import React from "react";
+import { AlertTriangle, Check } from "lucide-react";
 import {
-  Activity,
-  AlertTriangle,
-  ArrowLeftRight,
-  Check,
-  BookOpen,
-  MessageSquare,
-  Sparkles,
-  Terminal,
-} from "lucide-react";
+  IsoActivity,
+  IsoCapabilities,
+  IsoReadme,
+  IsoReviews,
+  IsoSchema,
+  IsoSetup,
+} from "./iso-icons";
 import {
   Tooltip,
   TooltipContent,
@@ -42,6 +41,8 @@ import { AgentVersionInfo } from "./agent-version-info";
 import { AgentHistoryGate } from "./agent-history";
 import { AgentActivity } from "./agent-activity";
 import { AgentReviews } from "./agent-reviews";
+import { CompareBar, CompareButton } from "./compare-controls";
+import { SimilarAgents } from "./similar-agents";
 import {
   InstructionsSection,
   ReadmeSection,
@@ -69,8 +70,8 @@ function Row({
 }) {
   return (
     <section id={id} className=" py-4 scroll-mt-4">
-      <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
-        <Icon className="size-4 text-muted-foreground" />
+      <h2 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <Icon className="size-6 shrink-0" />
         {label}
       </h2>
       <div className="min-w-0">{children}</div>
@@ -170,9 +171,9 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
     <div className="flex-1 h-full overflow-y-auto scrollbar-thin bg-background">
       <AgentBanner />
 
-      <div className="mx-auto w-full max-w-250 px-6 pb-16">
+      <div className="w-full pb-4">
         {/* Identity */}
-        <header className="-mt-10 relative">
+        <header className="-mt-10 relative mx-auto w-full max-w-300 px-12">
           <div className="flex items-end justify-between gap-4">
             <AgentLogo
               name={agent.name}
@@ -188,11 +189,14 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
               {os ? (
                 <VisitButton url={os.repoUrl} />
               ) : (
-                <RunAgentButton
-                  agentName={agent.name}
-                  agentSlug={agent.slug}
-                  pricing={agent.pricing as PlanMicros | null}
-                />
+                <div className="flex items-center gap-2">
+                  <CompareButton agent={{ slug: agent.slug, name: agent.name, logoUrl: agent.logoUrl }} />
+                  <RunAgentButton
+                    agentName={agent.name}
+                    agentSlug={agent.slug}
+                    pricing={agent.pricing as PlanMicros | null}
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -218,7 +222,8 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
               updatedAt={agent.updatedAt ?? agent.createdAt} /* older cached pages lack these */
               versions={agent.versions ?? []}
             />
-            {modelIcons.length > 0 && (
+            {/* self-hosted agents bring their own models: nothing to show */}
+            {!os && modelIcons.length > 0 && (
               <>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1.5">
@@ -301,9 +306,11 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
           </div>
         </header>
 
+        {/* Below the tags: the original, narrower column */}
+        <div className="mx-auto w-full max-w-250 px-6">
         <div className="mt-5">
           {agent.keyCapabilities.length > 0 && (
-            <Row label="Key capabilities" icon={Sparkles}>
+            <Row label="Key capabilities" icon={IsoCapabilities}>
               <ul className="grid gap-x-8 gap-y-2.5 sm:grid-cols-2">
                 {agent.keyCapabilities.map((c) => (
                   <li
@@ -320,51 +327,55 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
 
           {os && (
             <>
-              <Row label="README" icon={BookOpen}>
+              <Row label="README" icon={IsoReadme}>
                 <ReadmeSection repo={os.repoFullName} />
               </Row>
-              <Row label="Setup instructions" icon={Terminal}>
+              <Row label="Setup instructions" icon={IsoSetup}>
                 <InstructionsSection os={os} />
-              </Row>
-              <Row id="agent-reviews" label="Reviews" icon={MessageSquare}>
-                <AgentReviews
-                  slug={agent.slug}
-                  initial={agent.reviews.map((r) => ({ ...r, userAvatar: r.userAvatar }))}
-                  ratingAvg={agent.ratingAvg}
-                  ratingCount={agent.ratingCount}
-                />
               </Row>
             </>
           )}
 
           {!os && (
           <AgentHistoryGate slug={agent.slug}>
-            <Row label="Activity" icon={Activity}>
+            <Row label="Activity" icon={IsoActivity}>
               <AgentActivity
                 slug={agent.slug}
                 initial={{ stats: agent.stats, daily: agent.daily }}
               />
             </Row>
 
-            <Row label="Input & output" icon={ArrowLeftRight}>
+            <Row label="Input & output" icon={IsoSchema}>
               <div className="grid gap-4 lg:grid-cols-2">
                 <Fields title="Input" json={agent.inputSchemaJson} />
                 <Fields title="Output" json={agent.outputSchemaJson} />
               </div>
             </Row>
 
-            <Row id="agent-reviews" label="Reviews" icon={MessageSquare}>
-              <AgentReviews
-                slug={agent.slug}
-                initial={agent.reviews.map((r) => ({ ...r, userAvatar: r.userAvatar }))}
-                ratingAvg={agent.ratingAvg}
-                ratingCount={agent.ratingCount}
-              />
-            </Row>
           </AgentHistoryGate>
           )}
         </div>
+        </div>
       </div>
+
+      {/* Reviews break out of the narrow column: full width, with similar agents on the right */}
+      <div className="w-full px-6 pb-16 lg:px-10">
+        <div className="grid gap-8 border-t border-border pt-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <Row id="agent-reviews" label="Reviews" icon={IsoReviews}>
+            <AgentReviews
+              slug={agent.slug}
+              initial={agent.reviews.map((r) => ({ ...r, userAvatar: r.userAvatar }))}
+              ratingAvg={agent.ratingAvg}
+              ratingCount={agent.ratingCount}
+            />
+          </Row>
+          <div className="py-4">
+            <SimilarAgents slug={agent.slug} tags={agent.tags} canCompare={!os} />
+          </div>
+        </div>
+      </div>
+
+      {!os && <CompareBar />}
     </div>
   );
 }

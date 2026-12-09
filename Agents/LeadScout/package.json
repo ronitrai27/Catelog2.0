@@ -1,0 +1,25 @@
+{
+  "name": "lead-scout",
+  "version": "1.0.0",
+  "description": "Demo lead finder: LangChain + Groq, wrapped with the Catelog TS SDK. Streams every step; synthetic leads.",
+  "type": "module",
+  "scripts": {
+    "serve": "tsx src/server.ts",
+    "dev": "LEAD_SECONDS=2 tsx src/server.ts",
+    "build": "tsc",
+    "serve:prod": "node dist/server.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.1.0",
+    "@langchain/groq": "^1.3.3",
+    "catelog": "^2.0.0",
+    "dotenv": "^17.2.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

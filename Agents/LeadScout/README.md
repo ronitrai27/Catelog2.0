@@ -1,0 +1,31 @@
+# Lead Scout (demo)
+
+LangChain (TypeScript) + Groq, wrapped with the Catelog TS SDK. Built to **show how a hosted agent runs on Catelog**: every step streams live (searches, LinkedIn scans, site crawls, email checks, scoring), and a lead lands every ~30 s.
+
+> Demo only: search steps are simulated, companies and contacts are fictional and use `.example` domains.
+
+## Behaviour
+- Input: `target` (company / business / market), optional `market`, `region`, `count`.
+- Always delivers **10 leads** (`LEADS_PER_RUN`), ~**30 s each** (`LEAD_SECONDS`) → ~5 min run. `count` is echoed back as `requested`.
+- Per lead: 6 streamed phases (`task.activity` + `task.progress`), then a `task.delta` line with the lead.
+- LLM: `ChatGroq` (`GROQ_MODEL`, default `openai/gpt-oss-20b`) with structured output, called while the phases stream. Token usage is reported through `createLangChainUsageHandler`.
+- No `GROQ_API_KEY` or a Groq error → built-in generator, so the demo never fails.
+
+## Run
+```bash
+cp .env.example .env      # add GROQ_API_KEY
+npm install
+npm run dev               # 2 s per lead, for testing
+npm run serve             # 30 s per lead, the real demo
+```
+
+```bash
+curl -N -X POST localhost:4100/execute -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+  -d '{"input":{"target":"dental clinics","region":"India","count":10}}'
+```
+
+## Publish on Catelog
+1. Deploy to any public **https** host (Node 20+): `npm run build && npm run serve:prod`. Set `NODE_ENV=production`, `CATELOG_SECRET_KEY`, `GROQ_API_KEY`.
+2. Creator Space → Register → SDK → paste the base URL. Schemas are read from `/schema`.
+3. Timeout: 8 min. Price per run.
+4. Dry-run from Creator Space, then publish.

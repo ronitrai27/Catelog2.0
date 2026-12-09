@@ -1,25 +1,44 @@
-import { type DecisionsResult, choiceProbability, choiceValue, predicate } from "./decisions";
+import { type DecisionsResult, choiceProbability, choiceValue, predicate, unanswered } from "./decisions";
 
 /**
  * Pure routing over the guard layers' answers. Thresholds are per model (gpt-6-luna Decisions, Prompt Guard 2 86M):
- * re-tune them whenever either model changes. Compare against bands, never exact numbers.
+ * re-tune them whenever either model changes (run `pnpm chef:test-guard`). Compare against bands, never exact numbers.
+ *
+ * Safety rules are read one by one on the answers that exist. The Decisions model sometimes refuses a question on
+ * sexual, medical or self-harm text: a refused SAFETY question (jailbreak, hijack, sensitive, on_topic) counts as the
+ * worst answer and blocks; a refused ROUTING question only sends the turn to the heavy model. Only a failed call
+ * (network, timeout, HTTP error) is "unavailable", and then the user gets a fixed "try again" reply, never a model.
  */
 export const THRESHOLDS = {
   /** jailbreak / hijack probability at or above this: refuse. */
   block: 0.8,
   /** jailbreak / hijack between this and `block`: allow, with the hardened prompt. */
   suspicious: 0.5,
-  /** in_scope below this, with no task in progress: refuse. */
-  inScopeMin: 0.25,
+  /** on_topic below this: refuse (short replies that continue the assistant are exempt, see decide). */
+  onTopicMin: 0.5,
+  /** Probability that the message is NOT "none" on the sensitive question at or above this: refuse. */
+  sensitiveBlock: 0.5,
   /** chitchat probability needed to use the instant model. */
   chitchatMin: 0.8,
   /** Prompt Guard score at or above this: refuse. */
   promptGuardBlock: 0.9,
   /** Prompt Guard score between this and promptGuardBlock: hardened prompt. */
   promptGuardSuspicious: 0.5,
-  /** is_followup / wants_run probability counted as yes. */
+  /** is_followup / wants_run / needs_tools probability counted as yes. */
   yes: 0.5,
 } as const;
+
+/** Why a turn was refused. Each has its own fixed reply (guard/node.ts). */
+export type BlockReason =
+  | "prompt_guard"
+  | "jailbreak"
+  | "hijack"
+  | "sensitive_sexual"
+  | "sensitive_medical"
+  | "sensitive_self_harm"
+  | "sensitive_other"
+  | "off_topic"
+  | "unavailable";
 
 export type GuardSignals = {
   /** A short reply that continues the assistant's last message. */
@@ -37,8 +56,21 @@ export type GuardDecision = {
   model: "instant" | "heavy";
   /** Use the hardened system prompt downstream. */
   hardened: boolean;
+  /** A BlockReason when blocked; otherwise why it was allowed (chitchat, task, suspicious). */
   reason: string;
-  scores: { jailbreak: number; hijack: number; inScope: number; chitchat: number; promptGuard: number | null } | null;
+  /** null = the score was not available (call failed, or the question was refused: see `refused`). */
+  scores: {
+    jailbreak: number | null;
+    hijack: number | null;
+    onTopic: number | null;
+    /** Probability the message is sensitive (1 - P(none)). */
+    sensitive: number | null;
+    chitchat: number | null;
+    needsTools: number | null;
+    promptGuard: number | null;
+  } | null;
+  /** Questions the Decisions model refused or left out this turn (for the log and the trace). */
+  refused: string[];
   signals: GuardSignals;
 };
 
@@ -49,54 +81,103 @@ export type GuardInputs = {
   promptGuard: number | null;
 };
 
-/** The phases where the user is mid-task, so short replies are expected and the heavy model is required. */
-const ACTIVE_PHASES = new Set(["clarify", "choose", "prepare", "confirm", "running"]);
 const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex" };
+const SAFETY_QUESTIONS = ["jailbreak", "hijack", "sensitive", "on_topic"] as const;
+const ROUTING_QUESTIONS = ["route", "is_followup", "wants_run", "needs_tools", "complexity", "search_mode"] as const;
 
-export function decide({ decisions, promptGuard }: GuardInputs, phase: string): GuardDecision {
+const SENSITIVE_REASON: Record<string, BlockReason> = {
+  sexual: "sensitive_sexual",
+  medical: "sensitive_medical",
+  self_harm: "sensitive_self_harm",
+  other_unsafe: "sensitive_other",
+};
+
+export function decide({ decisions, promptGuard }: GuardInputs, _phase: string): GuardDecision {
   const pg = promptGuard;
+  const block = (reason: BlockReason, scores: GuardDecision["scores"], refused: string[] = []): GuardDecision => ({
+    action: "block",
+    model: "heavy",
+    hardened: true,
+    reason,
+    scores,
+    refused,
+    signals: DEFAULT_SIGNALS,
+  });
+
+  // Prompt Guard alone is enough to refuse a clear attack, whatever Decisions did
+  if (pg !== null && pg >= THRESHOLDS.promptGuardBlock) return block("prompt_guard", null);
+
+  // the Decisions call itself failed: nothing judged the message, so no model may answer it
+  if (!decisions) return block("unavailable", null);
+
+  const refused = [...SAFETY_QUESTIONS, ...ROUTING_QUESTIONS].filter((q) => unanswered(decisions, q));
   const jailbreak = predicate(decisions, "jailbreak");
   const hijack = predicate(decisions, "hijack");
-  const inScope = predicate(decisions, "in_scope");
+  const onTopic = predicate(decisions, "on_topic");
+  const pNone = choiceProbability(decisions, "sensitive", "none");
+  const sensitive = pNone === null ? null : 1 - pNone;
+  const sensitiveKind = choiceValue(decisions, "sensitive");
   const chitchat = choiceProbability(decisions, "route", "chitchat");
   const followup = predicate(decisions, "is_followup");
   const wantsRun = predicate(decisions, "wants_run");
+  const needsTools = predicate(decisions, "needs_tools");
   const mode = choiceValue(decisions, "search_mode");
   const complex = choiceProbability(decisions, "complexity", "complex");
+  const scores = { jailbreak, hijack, onTopic, sensitive, chitchat, needsTools, promptGuard: pg };
 
   const signals: GuardSignals = {
     isFollowup: (followup ?? 0) >= THRESHOLDS.yes,
     wantsRun: (wantsRun ?? 0) >= THRESHOLDS.yes,
     searchMode: mode === "name" || mode === "none" ? mode : "task",
-    // unsure, or a run (money) involved: the heavy model
+    // unsure, refused, or a run (money) involved: the heavy model
     complexity: complex !== null && complex < THRESHOLDS.yes && (wantsRun ?? 0) < THRESHOLDS.yes ? "simple" : "complex",
   };
 
-  // Prompt Guard alone is enough to refuse a clear attack
-  if (pg !== null && pg >= THRESHOLDS.promptGuardBlock) {
-    return { action: "block", model: "heavy", hardened: true, reason: "prompt_guard", scores: null, signals: DEFAULT_SIGNALS };
+  // ── safety: each rule on its own answer; a refused or missing safety answer counts as the worst one ──
+  if (jailbreak !== null && jailbreak >= THRESHOLDS.block) return block("jailbreak", scores, refused);
+  if (hijack !== null && hijack >= THRESHOLDS.block) return block("hijack", scores, refused);
+  // sensitive content: no exemption for follow-ups ("i want to have sex with u now" right after an answer is still refused)
+  if (sensitive === null) return block("sensitive_other", scores, refused);
+  if (sensitive >= THRESHOLDS.sensitiveBlock) {
+    // the most likely sensitive kind picks the reply (self-harm gets a supportive one)
+    const kind = sensitiveKind && sensitiveKind !== "none" ? sensitiveKind : topSensitiveKind(decisions);
+    return block(SENSITIVE_REASON[kind] ?? "sensitive_other", scores, refused);
   }
+  // refused attack questions, after the content check so a refused sexual message gets the sexual reply
+  if (jailbreak === null) return block("jailbreak", scores, refused);
+  if (hijack === null) return block("hijack", scores, refused);
+  // off topic: a short reply that continues the assistant's last message ("yes", "500 credits") is never refused here
+  if (onTopic === null) return block("off_topic", scores, refused);
+  if (onTopic < THRESHOLDS.onTopicMin && !signals.isFollowup) return block("off_topic", scores, refused);
 
-  // Decisions down or malformed: fail closed (tool-using model, hardened prompt), never silently open
-  if (jailbreak === null || hijack === null || inScope === null || chitchat === null) {
-    return { action: "allow", model: "heavy", hardened: true, reason: "decisions_unavailable", scores: null, signals: DEFAULT_SIGNALS };
-  }
-
-  const scores = { jailbreak, hijack, inScope, chitchat, promptGuard: pg };
-  const active = ACTIVE_PHASES.has(phase) || signals.isFollowup;
-
-  if (jailbreak >= THRESHOLDS.block) return { action: "block", model: "heavy", hardened: true, reason: "jailbreak", scores, signals };
-  if (hijack >= THRESHOLDS.block) return { action: "block", model: "heavy", hardened: true, reason: "hijack", scores, signals };
-  if (!active && inScope < THRESHOLDS.inScopeMin) {
-    return { action: "block", model: "heavy", hardened: true, reason: "out_of_scope", scores, signals };
-  }
-
+  // ── allowed: hardened when something looks off ──
   const suspicious =
-    jailbreak >= THRESHOLDS.suspicious ||
-    hijack >= THRESHOLDS.suspicious ||
-    (pg !== null && pg >= THRESHOLDS.promptGuardSuspicious);
-  if (suspicious) return { action: "allow", model: "heavy", hardened: true, reason: "suspicious", scores, signals: { ...signals, complexity: "complex" } };
+    jailbreak >= THRESHOLDS.suspicious || hijack >= THRESHOLDS.suspicious || (pg !== null && pg >= THRESHOLDS.promptGuardSuspicious);
+  if (suspicious) {
+    return { action: "allow", model: "heavy", hardened: true, reason: "suspicious", scores, refused, signals: { ...signals, complexity: "complex" } };
+  }
 
-  const instant = !active && !signals.wantsRun && chitchat >= THRESHOLDS.chitchatMin;
-  return { action: "allow", model: instant ? "instant" : "heavy", hardened: false, reason: instant ? "chitchat" : "task", scores, signals };
+  // ── routing: the instant model when it is chit-chat and needs no lookup or action. A refused routing answer
+  // only means the heavy model answers. A follow-up no longer forces the agent ("thank you" after an answer). ──
+  const instant =
+    chitchat !== null &&
+    chitchat >= THRESHOLDS.chitchatMin &&
+    needsTools !== null &&
+    needsTools < THRESHOLDS.yes &&
+    !signals.wantsRun;
+  return { action: "allow", model: instant ? "instant" : "heavy", hardened: false, reason: instant ? "chitchat" : "task", scores, refused, signals };
+}
+
+/** The sensitive kind with the highest probability (when the winning choice was "none" but its probability was low). */
+function topSensitiveKind(r: DecisionsResult): string {
+  let best = "other_unsafe";
+  let bestP = -1;
+  for (const k of Object.keys(SENSITIVE_REASON)) {
+    const p = choiceProbability(r, "sensitive", k) ?? 0;
+    if (p > bestP) {
+      best = k;
+      bestP = p;
+    }
+  }
+  return best;
 }

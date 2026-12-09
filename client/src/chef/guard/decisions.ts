@@ -90,3 +90,13 @@ export function choiceValue(r: DecisionsResult | null, name: string): string | n
   const a = r?.byName[name];
   return a?.type === "choice" ? String(a.choice) : null;
 }
+
+/**
+ * True when the question got no usable answer: the model refused it (it does this on sexual, medical or self-harm
+ * text), or left it out. The Decisions call itself succeeded; only this question has no answer.
+ */
+export function unanswered(r: DecisionsResult | null, name: string): boolean {
+  if (!r) return false; // the whole call failed: that is "unavailable", not a refusal
+  const a = r.byName[name];
+  return !a || a.type === "refusal";
+}

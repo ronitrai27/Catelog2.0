@@ -144,6 +144,48 @@ export type HitlDecision = z.infer<typeof HitlDecision>;
 
 import { StateSchema, MessagesValue, ReducedValue } from "@langchain/langgraph";
 
+/** One agent card the user was shown by find_agents (what "those", "them", "the first one" refer to). */
+export const ShownAgent = z.object({
+  name: z.string(),
+  slug: z.string(),
+  hosting: z.enum(["marketplace", "self_hosted"]).optional(),
+});
+export type ShownAgent = z.infer<typeof ShownAgent>;
+
+/**
+ * The agent cards on the user's screen, written by code (never the model) each time find_agents shows a picker.
+ * `turnId` is the user message that produced them: the first search of a turn replaces the list, later searches of the
+ * same turn (one picker with several sections) add to it. `picked` is the card the user clicked, if any.
+ * A state key of its own, so compaction (which removes old messages) never loses it.
+ */
+export const ShownAgents = z.object({
+  turnId: z.string(),
+  agents: z.array(ShownAgent),
+  picked: z.string().nullable(),
+});
+export type ShownAgents = z.infer<typeof ShownAgents>;
+const EMPTY_SHOWN: ShownAgents = { turnId: "", agents: [], picked: null };
+/** Max cards remembered (a turn shows at most a few pickers of up to 10). */
+const MAX_SHOWN = 20;
+
+export function reduceShown(current: ShownAgents, update: ShownAgents): ShownAgents {
+  const cur = current ?? EMPTY_SHOWN;
+  if (!update) return cur;
+  // a click on a card: keep the cards, remember the pick
+  if (update.agents.length === 0) return { ...cur, picked: update.picked ?? cur.picked };
+  if (update.turnId !== cur.turnId) return { ...update, agents: update.agents.slice(0, MAX_SHOWN) };
+  const seen = new Set(cur.agents.map((a) => a.slug));
+  return {
+    turnId: cur.turnId,
+    agents: [...cur.agents, ...update.agents.filter((a) => !seen.has(a.slug))].slice(0, MAX_SHOWN),
+    picked: update.picked ?? cur.picked,
+  };
+}
+
+/** A fresh channel each call (the outer graph and the agent subgraph each declare it, with the same reducer). */
+export const shownAgentsChannel = () =>
+  new ReducedValue(ShownAgents.default(() => ({ ...EMPTY_SHOWN })), { reducer: reduceShown });
+
 /** Guard verdicts kept in the checkpoint (newest last); older ones are dropped so the blob does not grow forever. */
 const MAX_GUARDS = 20;
 
@@ -166,6 +208,8 @@ export const ChefGraphState = new StateSchema({
   proposal: PendingProposal.nullable().default(null),
   /** Set by the guard on every turn: true means the turn is refused and no further step runs. */
   blocked: z.boolean().default(false),
+  /** Why the guard refused this turn (picks the fixed reply: self-harm and "try again" have their own). */
+  blockReason: z.string().default(""),
   /** Which model answers this turn (chosen by the guard). */
   modelKind: z.enum(["instant", "heavy"]).default("heavy"),
   /** The instant model's answer, produced in parallel with the guard and kept only if the guard allows it. */
@@ -175,6 +219,8 @@ export const ChefGraphState = new StateSchema({
   guards: new ReducedValue(z.array(Guard).default(() => []), { reducer: (a, b) => [...a, ...b].slice(-MAX_GUARDS) }),
   /** Compacted summary of the turns removed from `messages` (important points and facts included). */
   summary: z.string().default(""),
+  /** The agent cards on the user's screen (see ShownAgents). */
+  shownAgents: shownAgentsChannel(),
   /** User turns that went through the graph; drives background compaction. */
   turnCount: z.number().default(0),
   /** turnCount at the last compaction. */

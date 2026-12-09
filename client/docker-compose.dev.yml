@@ -1,0 +1,50 @@
+# Local Postgres (pgvector) and Redis for development: ~1ms per query instead of ~285ms to Neon, no scale-to-zero cold starts.
+#
+#   pnpm dev:db          start both (first run pulls the images)
+#   pnpm dev:db:down     stop them (data stays in the volumes)
+#
+# Then point .env.local at them (replace the Neon / Upstash lines):
+#   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/catelog?sslmode=disable
+#   UPSTASH_REDIS_REST_URL=http://localhost:8079
+#   UPSTASH_REDIS_REST_TOKEN=local-dev-token
+#
+# The chef's checkpoint tables are created on boot in dev (saver.setup()), the search schema by ensureSearchSchema(),
+# and the search index is re-embedded from Convex on the first search (a few seconds of OpenAI calls, once).
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: catelog
+    ports:
+      - "5432:5432"
+    volumes:
+      - catelog_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d catelog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  # @upstash/redis speaks REST, so the local Redis sits behind this tiny REST proxy (same API the app already uses)
+  redis-rest:
+    image: hiett/serverless-redis-http:latest
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: local-dev-token
+      SRH_CONNECTION_STRING: redis://redis:6379
+    ports:
+      - "8079:80"
+
+volumes:
+  catelog_pg:

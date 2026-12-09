@@ -9,7 +9,6 @@ import {
   Plus,
   Redo2,
   Undo2,
-  Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Kbd } from "@/components/ui/kbd";
@@ -35,8 +34,21 @@ const clamp = (v: number, min: number, max: number) =>
  * Pan: drag empty space, hand tool, hold Space, or scroll.
  * Zoom: Ctrl/Cmd + wheel (or trackpad pinch), toolbar, +/- keys, 0 to reset.
  */
-export function PipelineCanvas({ children }: { children?: React.ReactNode }) {
+export type CanvasHandle = { fit: () => void };
+
+const FIT_MIN_Z = 0.1;
+const FIT_PAD = 72;
+
+export function PipelineCanvas({
+  children,
+  handleRef,
+}: {
+  children?: React.ReactNode;
+  /** Filled with `{ fit }`: scales and centers the content so all of it is visible. Never zooms in past 100%. */
+  handleRef?: React.MutableRefObject<CanvasHandle | null>;
+}) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport>({ x: 0, y: TOP_OFFSET, z: 1 });
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState<CanvasTool>("select");
@@ -91,6 +103,25 @@ export function PipelineCanvas({ children }: { children?: React.ReactNode }) {
   );
 
   const resetView = useCallback(() => animateTo(center()), [animateTo, center]);
+
+  const fit = useCallback(() => {
+    const root = rootRef.current;
+    const content = contentRef.current;
+    if (!root || !content) return;
+    const w = content.offsetWidth;
+    const h = content.offsetHeight;
+    if (!w || !h) return;
+    const z = clamp(Math.min((root.clientWidth - FIT_PAD * 2) / w, (root.clientHeight - FIT_PAD * 2) / h), FIT_MIN_Z, 1);
+    // The content is centered on x = 0 of the world, so the world origin goes to the middle of the screen
+    animateTo({ z, x: root.clientWidth / 2, y: Math.max(FIT_PAD / 2, (root.clientHeight - h * z) / 2) });
+  }, [animateTo]);
+
+  useEffect(() => {
+    if (handleRef) handleRef.current = { fit };
+    return () => {
+      if (handleRef) handleRef.current = null;
+    };
+  }, [fit, handleRef]);
 
   // Wheel: must be non-passive to prevent browser zoom / page scroll.
   useEffect(() => {
@@ -204,7 +235,8 @@ export function PipelineCanvas({ children }: { children?: React.ReactNode }) {
         style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.z})` }}
       >
         <div
-          className={cn("-translate-x-1/2", panMode && "pointer-events-none")}
+          ref={contentRef}
+          className={cn("w-max -translate-x-1/2", panMode && "pointer-events-none")}
         >
           {children}
         </div>
@@ -323,65 +355,22 @@ function RailButton({
 }
 
 /** Empty pipeline shell shown in the world: an input slot and the end "+" slot. */
-export function EmptyPipeline() {
+export function Connector({ short, horizontal }: { short?: boolean; horizontal?: boolean }) {
+  const dot = "size-1.5 rounded-full bg-neutral-400 dark:bg-neutral-600";
+  if (horizontal) {
+    return (
+      <div className={cn("flex items-center self-start", short ? "px-1" : "px-1.5")} style={{ marginTop: 28 }}>
+        <span className={dot} />
+        <span className={cn("h-px bg-neutral-300 dark:bg-neutral-700", short ? "w-5" : "w-8")} />
+        <span className={dot} />
+      </div>
+    );
+  }
   return (
-    <div className="flex w-[340px] flex-col items-center">
-      <span className="mb-[-1px] rounded-t-md bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white dark:bg-white dark:text-neutral-950">
-        Start
-      </span>
-      <div
-        data-canvas-node
-        className="w-full rounded-xl border border-neutral-900/80 bg-white p-4 shadow-sm dark:border-white/70 dark:bg-neutral-900"
-      >
-        <div className="flex items-center gap-3">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
-            <Zap className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">
-              Pipeline input
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              Comes from the first agent&apos;s input
-            </p>
-          </div>
-        </div>
-      </div>
-      <Connector />
-      <div
-        data-canvas-node
-        className="w-full rounded-xl border border-dashed border-neutral-300 bg-white/60 px-4 py-6 text-center dark:border-neutral-700 dark:bg-neutral-900/40"
-      >
-        <p className="text-sm font-medium text-foreground">No agents yet</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Each agent&apos;s output becomes the next agent&apos;s input.
-        </p>
-      </div>
-      <Connector short />
-      <div
-        data-canvas-node
-        className="grid size-7 place-items-center rounded-md bg-neutral-900 text-white opacity-40 shadow-sm dark:bg-white dark:text-neutral-950"
-        aria-hidden
-      >
-        <Plus className="size-4" />
-      </div>
-    </div>
-  );
-}
-
-function Connector({ short }: { short?: boolean }) {
-  return (
-    <div
-      className={cn("flex flex-col items-center", short ? "py-1" : "py-1.5")}
-    >
-      <span className="size-1.5 rounded-full bg-neutral-400 dark:bg-neutral-600" />
-      <span
-        className={cn(
-          "w-px bg-neutral-300 dark:bg-neutral-700",
-          short ? "h-5" : "h-8",
-        )}
-      />
-      <span className="size-1.5 rounded-full bg-neutral-400 dark:bg-neutral-600" />
+    <div className={cn("flex flex-col items-center", short ? "py-1" : "py-1.5")}>
+      <span className={dot} />
+      <span className={cn("w-px bg-neutral-300 dark:bg-neutral-700", short ? "h-5" : "h-8")} />
+      <span className={dot} />
     </div>
   );
 }

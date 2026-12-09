@@ -15,6 +15,8 @@ export type CatalogAgent = {
   logoUrl?: string;
   tags: string[];
   models: string[];
+  /** Open-source listing the user runs themselves: never run on Catelog, so it cannot be compared. */
+  selfHosted?: boolean;
   ratingAvg: number;
   ratingCount: number;
   /** Start of the description: searched, never shown. */

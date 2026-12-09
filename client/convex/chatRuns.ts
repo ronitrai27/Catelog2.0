@@ -44,6 +44,10 @@ export const propose = mutation({
         problems.push(`${agent.name} is paused and cannot run right now.`);
         continue;
       }
+      if (agent.selfHosted) {
+        problems.push(`${agent.name} is a self-hosted open-source agent: the user installs and runs it themselves, Catelog cannot run it. Share its repository and setup summary instead.`);
+        continue;
+      }
       const price = await ctx.db
         .query("agent_pricing")
         .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))
@@ -220,27 +224,42 @@ export const chatRunsNote = query({
   },
 });
 
-/** One run in full for the chef's get_run_results tool: by id, or the newest finished run of this chat. Owner only. */
+/**
+ * One run in full for the chef's get_run_results tool: by id, or the newest finished run of this chat. Owner only.
+ * "Nothing to show" is an answer, not a failure: it says why, and names the user's latest run when there is one.
+ */
 export const runResult = query({
   args: { chatId: v.string(), runId: v.optional(v.string()) },
   handler: async (ctx, { chatId, runId }) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
+    if (!identity) return { found: false as const, reason: "not_signed_in" as const, latest: null };
+    const latestOf = async (r: Doc<"runs"> | undefined) => {
+      if (!r) return null;
+      const a = await ctx.db.get(r.agentId);
+      return { id: r._id as string, agentName: a?.name ?? "Agent", status: r.status, createdAt: r.createdAt };
+    };
     let run: Doc<"runs"> | null = null;
+    let newest: Doc<"runs"> | undefined;
     if (runId?.trim()) {
       const id = ctx.db.normalizeId("runs", runId.trim());
       run = id ? await ctx.db.get(id) : null;
+      if (!run || run.userId !== identity.subject) {
+        return { found: false as const, reason: "run_not_found" as const, latest: null };
+      }
     } else {
       const rows = await ctx.db
         .query("runs")
         .withIndex("by_user_created", (q) => q.eq("userId", identity.subject))
         .order("desc")
         .take(40);
+      newest = rows[0];
       // newest finished run of this chat, else the user's newest finished run anywhere (runs started elsewhere count too)
       const done = rows.filter((r) => ["succeeded", "failed", "cancelled"].includes(r.status));
       run = done.find((r) => r.chatId === chatId) ?? done[0] ?? null;
+      if (!run) {
+        return { found: false as const, reason: (newest ? "none_finished" : "no_runs") as "none_finished" | "no_runs", latest: await latestOf(newest) };
+      }
     }
-    if (!run || run.userId !== identity.subject) return null;
     const agent = await ctx.db.get(run.agentId);
     const output = await ctx.db.query("run_outputs").withIndex("by_run", (q) => q.eq("runId", run!._id)).first();
     const events = await ctx.db
@@ -250,6 +269,7 @@ export const runResult = query({
       .take(60);
     const check = events.find((e) => e.type === "schema.check");
     return {
+      found: true as const,
       id: run._id as string,
       agentName: agent?.name ?? "Agent",
       status: run.status,

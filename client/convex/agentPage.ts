@@ -179,3 +179,70 @@ export const getBySlug = query({
     };
   },
 });
+
+/**
+ * Facts for the side-by-side comparison (2 or 3 marketplace agents, in the order asked). Public fields only, like
+ * getBySlug. Self-hosted listings, archived and suspended agents are left out: they cannot be compared.
+ */
+export const compareBySlugs = query({
+  args: { slugs: v.array(v.string()) },
+  handler: async (ctx, { slugs }) => {
+    const out = [];
+    for (const slug of [...new Set(slugs)].slice(0, 3)) {
+      const agent = await ctx.db
+        .query("agents")
+        .withIndex("by_slug", (q) => q.eq("slug", slug))
+        .first();
+      if (!agent || agent.status === "archived" || agent.status === "suspended" || agent.selfHosted) continue;
+
+      const owner = await (ctx as any)
+        .runQuery(components.betterAuth.adapter.findOne, {
+          model: "user",
+          where: [{ field: "_id", value: agent.ownerId }],
+        })
+        .catch(() => null);
+
+      const pricingRow = await ctx.db
+        .query("agent_pricing")
+        .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))
+        .order("desc")
+        .first();
+      let pricing = null;
+      if (pricingRow) {
+        const plan = pricingRow.plan;
+        pricing = plan.shape === "per_run" ? { shape: plan.shape, priceMicros: plan.priceMicros, negotiable: !!plan.negotiation } : plan;
+      }
+
+      const stats = await ctx.db
+        .query("agent_stats")
+        .withIndex("by_agent", (q) => q.eq("agentId", agent._id))
+        .first();
+
+      out.push({
+        slug: agent.slug,
+        name: agent.name,
+        logoUrl: agent.logoUrl,
+        description: agent.description,
+        status: agent.status,
+        version: agent.version,
+        tags: agent.tags,
+        keyCapabilities: agent.keyCapabilities ?? [],
+        models: agent.models,
+        inputSchemaJson: agent.inputSchemaJson,
+        outputSchemaJson: agent.outputSchemaJson,
+        ratingAvg: agent.ratingAvg ?? 0,
+        ratingCount: agent.ratingCount ?? 0,
+        createdAt: agent.createdAt,
+        ownerName: (owner?.name as string | undefined) ?? "Unknown creator",
+        pricing,
+        stats: {
+          totalRuns: stats?.totalRuns ?? 0,
+          successRuns: stats?.successRuns ?? 0,
+          failedRuns: stats?.failedRuns ?? 0,
+          totalLatencyMs: stats?.totalLatencyMs ?? 0,
+        },
+      });
+    }
+    return out;
+  },
+});

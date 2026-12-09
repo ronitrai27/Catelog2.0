@@ -1,0 +1,19 @@
+services:
+  langflow:
+    # Pin to the version you tested with, e.g. 1.13.0
+    image: langflowai/langflow:${LANGFLOW_VERSION:-latest}
+    ports:
+      - "7860:7860"
+    env_file: .env
+    environment:
+      LANGFLOW_COMPONENTS_PATH: /app/custom_components
+      LANGFLOW_AUTO_LOGIN: "false"
+      # GROQ_API_KEY from .env becomes a Langflow global variable the component reads
+      LANGFLOW_VARIABLES_TO_GET_FROM_ENVIRONMENT: GROQ_API_KEY
+      LANGFLOW_CONFIG_DIR: /app/langflow
+    volumes:
+      - ./components:/app/custom_components
+      - langflow-data:/app/langflow
+    restart: unless-stopped
+volumes:
+  langflow-data:

@@ -46,6 +46,8 @@ async function run(): Promise<void> {
     }),
     timed("search", async () => {
       if (!process.env.DATABASE_URL) return { status: "warn", detail: "skipped: DATABASE_URL is not set (agent search unavailable)" };
+      const { skipPostgresSearch } = await import("@/search/flags");
+      if (skipPostgresSearch()) return { detail: "skipped: MAKE_SKIP_POSTGRES_SEARCH is on, agent search runs on Convex only" };
       const { ensureSearchSchema, searchPool } = await import("@/search/db");
       await withTimeout(ensureSearchSchema(), 8000);
       await withTimeout(Promise.all([1, 2, 3].map(() => searchPool().query("select 1"))), 5000);

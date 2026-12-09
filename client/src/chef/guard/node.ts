@@ -11,14 +11,64 @@ import { chefRequest } from "../tools/context";
 export const REFUSAL_TEXT =
   "I can only help you find, compare and run agents on Catelog. Tell me the task you want done, for example “research my competitors” or “find leads for my agency”.";
 
+/** Self-harm gets a supportive reply with a helpline, never the product refusal. Fixed text, never a model. */
+export const SELF_HARM_TEXT =
+  "I'm really sorry you're going through this. I'm not able to help with this here, but you don't have to deal with it alone. " +
+  "In India you can call Tele-MANAS on **14416** (free, 24/7), or **112** if you're in immediate danger. " +
+  "Outside India, please contact your local emergency number or a crisis line. If you can, reach out to someone you trust right now.";
+
+/** The guard could not check the message (its classifier did not answer): nothing answers it, the user retries. */
+export const UNAVAILABLE_TEXT = "I couldn't check your message just now. Please send it again in a moment.";
+
+/** The fixed reply for each block reason (see guard/router.ts BlockReason). */
+export function refusalFor(reason: string | undefined): string {
+  if (reason === "sensitive_self_harm") return SELF_HARM_TEXT;
+  if (reason === "unavailable") return UNAVAILABLE_TEXT;
+  return REFUSAL_TEXT;
+}
+
 const MAX_CHARS = 4000;
 /** Each classifier gets this long; they run side by side, so the worst case is one timeout, not two. */
 const CLASSIFIER_TIMEOUT_MS = 3000;
+/** A failed Decisions call (timeout, network, HTTP error) is tried once more: a failure now means the turn is refused. */
+const DECISIONS_RETRY_TIMEOUT_MS = 2500;
 
 function lastText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.map((p) => (typeof p === "string" ? p : (p as { text?: string }).text ?? "")).join(" ");
   return "";
+}
+
+type Timed<T> = { ok: true; value: T; ms: number } | { ok: false; error: string; ms: number };
+export type ClassifierResults = {
+  decR: Timed<Awaited<ReturnType<typeof askDecisions>>>;
+  pgR: Timed<number>;
+};
+
+/** Both classifiers side by side, each with its own timeout. The route starts this before the graph runs. */
+export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = []): Promise<ClassifierResults> {
+  const timed = async <T>(p: Promise<T>): Promise<Timed<T>> => {
+    const t = Date.now();
+    try {
+      return { ok: true, value: await p, ms: Date.now() - t };
+    } catch (e) {
+      return { ok: false, error: errText(e), ms: Date.now() - t };
+    }
+  };
+  return Promise.all([
+    timed(
+      (async () => {
+        const input = guardInput(text, lastAssistant, phase, shownAgents);
+        try {
+          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CLASSIFIER_TIMEOUT_MS });
+        } catch (e) {
+          console.warn(`[chef:guard] Decisions failed (${errText(e)}), retrying once`);
+          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: DECISIONS_RETRY_TIMEOUT_MS });
+        }
+      })(),
+    ),
+    timed(promptGuardScore(text, { timeoutMs: CLASSIFIER_TIMEOUT_MS })),
+  ]).then(([decR, pgR]) => ({ decR, pgR }));
 }
 
 const errText = (e: unknown) => (e instanceof DecisionsError || e instanceof PromptGuardError || e instanceof Error ? e.message : "unknown error");
@@ -35,23 +85,10 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const lastAssistant = [...msgs].reverse().find((m) => m.type === "ai");
   const text = lastText(human?.content).slice(0, MAX_CHARS);
 
-  // each classifier is timed on its own; they run side by side
-  const timed = async <T>(p: Promise<T>) => {
-    const t = Date.now();
-    try {
-      return { ok: true as const, value: await p, ms: Date.now() - t };
-    } catch (e) {
-      return { ok: false as const, error: errText(e), ms: Date.now() - t };
-    }
-  };
-  const [decR, pgR] = await Promise.all([
-    timed(
-      askDecisions(guardInput(text, lastText(lastAssistant?.content).slice(0, 500), state.phase), GUARD_QUESTIONS, {
-        timeoutMs: CLASSIFIER_TIMEOUT_MS,
-      }),
-    ),
-    timed(promptGuardScore(text, { timeoutMs: CLASSIFIER_TIMEOUT_MS })),
-  ]);
+  // usually already started by the route while the thread was loading; otherwise start it now
+  const early = chefRequest.getStore()?.preGuard;
+  const shown = (state.shownAgents?.agents ?? []).map((a) => a.name);
+  const { decR, pgR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown));
   const dec = decR.ok ? ({ status: "fulfilled", value: decR.value } as const) : ({ status: "rejected", reason: new Error(decR.error) } as const);
   const pg = pgR.ok ? ({ status: "fulfilled", value: pgR.value } as const) : ({ status: "rejected", reason: new Error(pgR.error) } as const);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
@@ -72,7 +109,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
     reason: d.reason,
     ms: Date.now() - started,
     detail: {
-      verdict: { action: d.action, reason: d.reason, model: d.model, hardened: d.hardened },
+      verdict: { action: d.action, reason: d.reason, model: d.model, hardened: d.hardened, refused: d.refused },
       signals: d.signals,
       decisions: decR.ok
         ? { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, scores: d.scores }
@@ -86,7 +123,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   // Console log.
   console.log(
     `[chef:guard] chat=${state.chatId} action=${d.action} reason=${d.reason} model=${d.model} hardened=${d.hardened} ` +
-      `signals=${JSON.stringify(d.signals)} scores=${JSON.stringify(d.scores)} ` +
+      `signals=${JSON.stringify(d.signals)} scores=${JSON.stringify(d.scores)} refused=${JSON.stringify(d.refused)} ` +
       `decisions=${decisions ? `${decisions.ms}ms` : `failed(${errText((dec as PromiseRejectedResult).reason)})`} ` +
       `promptGuard=${promptGuard !== null ? promptGuard.toFixed(3) : `failed(${errText((pg as PromiseRejectedResult).reason)})`} ` +
       `ms=${Date.now() - started}`,
@@ -94,6 +131,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
 
   return {
     blocked: d.action === "block",
+    blockReason: d.action === "block" ? d.reason : "",
     modelKind: d.model,
     hardened: d.hardened,
     guards: [
@@ -101,10 +139,10 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
         messageIndex: msgs.length - 1,
         jailbreak: d.scores?.jailbreak ?? 0,
         hijack: d.scores?.hijack ?? 0,
-        inScope: d.scores?.inScope ?? 0,
+        inScope: d.scores?.onTopic ?? 0,
         route: (d.scores?.chitchat ?? 0) >= 0.5 ? ("chitchat" as const) : ("task" as const),
         routeConfidence: 1,
-        action: d.action === "block" ? ("block" as const) : d.reason === "decisions_unavailable" ? ("uncertain" as const) : ("allow" as const),
+        action: d.action === "block" ? ("block" as const) : d.refused.length ? ("uncertain" as const) : ("allow" as const),
         model: d.model,
       },
     ],
@@ -117,7 +155,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
  */
 export const finalizeNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const turnCount = state.turnCount + 1;
-  if (state.blocked) return { messages: [new AIMessage(REFUSAL_TEXT)], draft: "", turnCount };
+  if (state.blocked) return { messages: [new AIMessage(refusalFor(state.blockReason))], draft: "", turnCount };
   if (state.modelKind === "instant" && state.draft) return { messages: [new AIMessage(state.draft)], draft: "", turnCount };
   return { phase: "understand" as const, draft: "", turnCount };
 };

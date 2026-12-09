@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
-import { BookOpen, FileArchive, FileText, Info, MessageSquare, Scale, Terminal, Wrench } from "lucide-react";
+import { FileArchive, FileText, Scale, Wrench } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SKILL_CATEGORIES } from "@/lib/skill-meta";
@@ -13,6 +13,7 @@ import { fmtDate } from "@/lib/agent-display";
 import { AgentRating } from "../agent-rating";
 import { AgentBanner } from "../agent-page/agent-banner";
 import { AgentReviews } from "../agent-page/agent-reviews";
+import { IsoDetails, IsoHowTo, IsoReviews, IsoSkillMd } from "../agent-page/iso-icons";
 import { ReadmeView } from "../open-source/readme-view";
 import { RepoStats, VisitButton } from "../agent-page/self-hosted-sections";
 import { SkillLogo } from "./skill-logo";
@@ -30,8 +31,8 @@ function Row({
 }) {
   return (
     <section id={id} className="py-4 scroll-mt-4">
-      <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
-        <Icon className="size-4 text-muted-foreground" />
+      <h2 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <Icon className="size-6 shrink-0" />
         {label}
       </h2>
       <div className="min-w-0">{children}</div>
@@ -150,7 +151,7 @@ export function SkillPageView({ slug }: { slug: string }) {
         </header>
 
         <div className="mt-5">
-          <Row label="Details" icon={Info}>
+          <Row label="Details" icon={IsoDetails}>
             <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
               {details.map(([k, val]) => (
                 <div key={k} className="flex items-baseline gap-3 bg-background px-4 py-2.5">
@@ -161,7 +162,7 @@ export function SkillPageView({ slug }: { slug: string }) {
             </dl>
           </Row>
 
-          <Row label="SKILL.md" icon={BookOpen}>
+          <Row label="SKILL.md" icon={IsoSkillMd}>
             {body ? (
               <ReadmeView markdown={body} repo={github?.repoFullName ?? ""} branch={github?.branch ?? "main"} />
             ) : (
@@ -169,7 +170,7 @@ export function SkillPageView({ slug }: { slug: string }) {
             )}
           </Row>
 
-          <Row label="How to use" icon={Terminal}>
+          <Row label="How to use" icon={IsoHowTo}>
             <ul className="space-y-2 text-sm text-foreground">
               <li className="flex items-start gap-2.5">
                 <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -194,7 +195,7 @@ export function SkillPageView({ slug }: { slug: string }) {
             </ul>
           </Row>
 
-          <Row id="agent-reviews" label="Reviews" icon={MessageSquare}>
+          <Row id="agent-reviews" label="Reviews" icon={IsoReviews}>
             <AgentReviews slug={skill.slug} initial={[]} kind="skill" ratingAvg={skill.ratingAvg} ratingCount={skill.ratingCount} />
           </Row>
         </div>

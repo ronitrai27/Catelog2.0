@@ -47,9 +47,22 @@ export function ChefMarkdown({ children, compact = false }: { children: string; 
               <table className="w-full border-collapse text-left text-sm">{children}</table>
             </div>
           ),
-          thead: ({ children }) => <thead className="bg-muted/50">{children}</thead>,
-          th: ({ children }) => <th className="border-b border-border px-3 py-2 font-medium">{children}</th>,
-          td: ({ children }) => <td className="border-b border-border px-3 py-2 last:border-b-0">{children}</td>,
+          // light purple header; the first column (the facts) is divided from the agent columns by a vertical line
+          thead: ({ children }) => <thead className="bg-violet-100/70 dark:bg-violet-500/15">{children}</thead>,
+          // body rows alternate: 1st plain, 2nd light purple, 3rd plain...
+          tbody: ({ children }) => (
+            <tbody className="[&>tr:nth-child(even)]:bg-violet-50 dark:[&>tr:nth-child(even)]:bg-violet-500/10">{children}</tbody>
+          ),
+          th: ({ children }) => (
+            <th className="border-b border-violet-200/80 px-3 py-2 font-medium text-violet-950 first:border-r first:border-r-violet-200/80 dark:border-violet-400/25 dark:text-violet-100 dark:first:border-r-violet-400/25">
+              {children}
+            </th>
+          ),
+          td: ({ children }) => (
+            <td className="border-b border-border px-3 py-2 first:border-r first:border-r-violet-200/80 last:border-b-0 dark:first:border-r-violet-400/25">
+              {children}
+            </td>
+          ),
         }}
       >
         {children}

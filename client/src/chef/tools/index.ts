@@ -1,9 +1,11 @@
 import { tool } from "@langchain/core/tools";
 import { FindAgentsArgs, findAgents, type FindAgentsResult } from "./find-agents";
+import { FindSkillsArgs, findSkills, type FindSkillsResult } from "./find-skills";
 import { GetAgentDetailsArgs, getAgentDetails } from "./get-agent-details";
 import { ProposeRunArgs, proposeRun, type Proposal } from "./propose-run";
 import { GetRunResultsArgs, getRunResults } from "./get-run-results";
 import { ListMyRunsArgs, listMyRuns, type MyRun } from "./list-my-runs";
+import { isTransientResult } from "./transient";
 
 /**
  * Declared to the model (name, description, schema). The agent's ChefToolRuntime middleware executes them through
@@ -14,9 +16,18 @@ export const findAgentsTool = tool(async (args) => (await findAgents(args)).text
   description:
     "Find agents in the Catelog marketplace. Use mode \"task\" with the user's task: it returns only the agents whose description and tags " +
     "say they are built for that task, best fit first (ties broken by reviews, reliability and speed); it may return just one. " +
-    "Use mode \"name\" only when the user gives a specific agent name, even approximately (\"Nova research\"): it returns the exact match and similarly named agents. A description like \"best research agent\" is a task, not a name. " +
+    "Use mode \"top\" when the user asks for the best, top or most popular agents (\"best agents\", \"top research agents\"): ranked by rating, within the topic if one is named. " +
+    "Use mode \"name\" only when the user gives a specific agent name, even approximately (\"Nova research\"): it returns the exact match and similarly named agents. A described job like \"an agent for my report\" is a task, not a name. " +
     "The user sees the result as selectable cards, so do not repeat the list. Never invent agent names: only agents this tool returns exist.",
   schema: FindAgentsArgs,
+});
+
+export const findSkillsTool = tool(async (args) => (await findSkills(args)).text, {
+  name: "find_skills",
+  description:
+    "Find skills in the Catelog marketplace: free SKILL.md packages (instructions + scripts) the user installs in their own agent, e.g. a video editing or motion graphics skill. " +
+    "Use it when the user asks for a skill, not an agent. Skills are not run or hosted by Catelog. The user sees the result as cards, so do not repeat the list. Never invent skill names.",
+  schema: FindSkillsArgs,
 });
 
 export const getAgentDetailsTool = tool(async (args) => (await getAgentDetails(args)).text, {
@@ -58,14 +69,15 @@ export const getRunResultsTool = tool(async (args) => (await getRunResults(args)
   schema: GetRunResultsArgs,
 });
 
-export const CHEF_TOOLS = [findAgentsTool, getAgentDetailsTool, proposeRunTool, listMyRunsTool, getRunResultsTool];
+export const CHEF_TOOLS = [findAgentsTool, findSkillsTool, getAgentDetailsTool, proposeRunTool, listMyRunsTool, getRunResultsTool];
 
 /** How long each tool may take per attempt, and how many retries it gets (timeouts and temporary errors only). */
 export const TOOL_POLICY: Record<string, { timeoutMs: number; retries: number }> = {
-  find_agents: { timeoutMs: 8_000, retries: 1 }, // embedding + vector search
-  get_agent_details: { timeoutMs: 6_000, retries: 1 },
-  list_my_runs: { timeoutMs: 6_000, retries: 1 },
-  get_run_results: { timeoutMs: 8_000, retries: 1 },
+  find_agents: { timeoutMs: 10_000, retries: 1 }, // embedding + vector search
+  find_skills: { timeoutMs: 10_000, retries: 1 },
+  get_agent_details: { timeoutMs: 10_000, retries: 1 },
+  list_my_runs: { timeoutMs: 10_000, retries: 1 },
+  get_run_results: { timeoutMs: 10_000, retries: 1 },
   // same proposal id on the retry, so a slow first attempt can't create a second card
   propose_run: { timeoutMs: 10_000, retries: 1 },
 };
@@ -80,18 +92,31 @@ export type ToolRun = {
   runs?: MyRun[];
   /** Present for find_agents, so the UI can render the picker. */
   agents?: FindAgentsResult;
+  /** Present for find_skills, so the UI can render the skill cards. */
+  skills?: FindSkillsResult;
   /** Present for a successful propose_run: the graph pauses for the human's answer. */
   proposal?: Proposal;
 };
 
-/** The tools report temporary failures in their text (they never throw); this marks them for a retry. */
-const isTransient = (r: { ok: boolean; text: string }) => !r.ok && /temporary error|timed out|try again/i.test(r.text);
+/** Tools mark a temporary failure (network, database) with asTransient(); nothing is guessed from the wording. */
+const isTransient = (r: { ok: boolean; text: string }) => !r.ok && isTransientResult(r);
 
 /** Run one tool call by name. Unknown tools and bad arguments come back as text, never as exceptions. */
 export async function runTool(name: string, args: unknown, opts: { proposalId?: string } = {}): Promise<ToolRun> {
+  const r = await runToolInner(name, args, opts);
+  // the real reason of every failure goes to the server log (the user and the model only see a plain sentence)
+  if (!r.ok) console.error(`[chef:tool] ${name} returned a failure${r.transient ? " (temporary)" : ""}: ${r.text.slice(0, 300)}`);
+  return r;
+}
+
+async function runToolInner(name: string, args: unknown, opts: { proposalId?: string }): Promise<ToolRun> {
   if (name === "find_agents") {
     const r = await findAgents(args);
     return { ok: r.ok, text: r.text, agents: r, transient: isTransient(r) };
+  }
+  if (name === "find_skills") {
+    const r = await findSkills(args);
+    return { ok: r.ok, text: r.text, skills: r, transient: isTransient(r) };
   }
   if (name === "get_agent_details") {
     const r = await getAgentDetails(args);
@@ -111,6 +136,6 @@ export async function runTool(name: string, args: unknown, opts: { proposalId?: 
   }
   return {
     ok: false,
-    text: `There is no tool called "${name}". The tools are find_agents, get_agent_details, propose_run, list_my_runs and get_run_results.`,
+    text: `There is no tool called "${name}". The tools are find_agents, find_skills, get_agent_details, propose_run, list_my_runs and get_run_results.`,
   };
 }

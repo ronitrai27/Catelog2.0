@@ -18,10 +18,18 @@ export function createGuardGate(): GuardGate {
   return { promise, settle };
 }
 
+/**
+ * The abort signal of the tool attempt that is running now. It fires when the attempt times out or the user stops the
+ * turn, so a tool that is between steps can stop instead of finishing work nobody is waiting for.
+ */
+export const toolSignal = new AsyncLocalStorage<AbortSignal>();
+
 export type ToolStatus = "queued" | "running" | "done" | "error";
 
 /** Live events the agent sends to the browser while it works (the route turns them into SSE frames). */
 export type HeavyEvent =
+  /** The model's final answer for this turn (no tool calls): the turn is over for the user. */
+  | { t: "answer"; text: string }
   | { t: "reasoning"; id: string; text: string }
   | { t: "reasoning_end"; id: string; durationMs: number }
   | {
@@ -46,7 +54,15 @@ export type HeavyEvent =
       step: number;
       needsChoice: boolean;
       preselect?: string;
-      agents: { slug: string; name: string; logoUrl?: string; ratingAvg: number; ratingCount: number; models: { id: string; provider?: string }[] }[];
+      /** What this search was for (the model's query): the heading of its section when several searches share one picker. */
+      label?: string;
+      agents: { slug: string; name: string; logoUrl?: string; ratingAvg: number; ratingCount: number; models: { id: string; provider?: string }[]; hosting?: "marketplace" | "self_hosted" }[];
+    }
+  | {
+      t: "skills";
+      id: string;
+      step: number;
+      skills: { slug: string; name: string; description: string; categories: string[]; ratingAvg: number; ratingCount: number; repo: string | null; license: string }[];
     }
   | { t: "runs"; id: string; step: number; runs: MyRun[] }
   | { t: "proposal"; id: string; step: number; proposalId: string; agentNames: string[]; totalCredits: number; enough: boolean }
@@ -70,12 +86,16 @@ export type ChefRequest = {
   convex: ConvexHttpClient;
   /** The chat this turn belongs to (proposals and the runs they start are tied to it). */
   chatId?: string;
+  /** The user message this turn answers: groups the agent cards shown in one turn (see ShownAgents). */
+  turnId?: string;
   /** What the human actually typed this turn (after the regex clean-up). Tools trust this over anything the model passes in. */
   lastUserText: string;
   /** Sends a live event to the user's browser (e.g. a "notice" toast) while a tool is still working. */
   notify?: (event: string, data: unknown) => void;
   /** Agent events (reasoning, tool progress, cards, answer tokens) out to the browser. */
   emit?: (e: HeavyEvent) => void;
+  /** The guard classifiers, started by the route before the graph runs (the guard node awaits this). */
+  preGuard?: Promise<import("../guard/node").ClassifierResults>;
   /** Routing signals from the guard's Decisions call. */
   signals?: GuardSignals;
   /** find_agents on the user's own words, started as soon as the guard says "task"; reused when the model asks the same. */

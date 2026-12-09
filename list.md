@@ -4,7 +4,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 New: Amazon Bedrock Models inside LangGraph.
 
 ## Positioning — 3 listing types
-- **Hosted Agents** — run on Catelog for credits. Same flow as today (gateway, workers, escrow). Uses the SDK.
+- **Hosted Agents** — run on Catelog for credits. Same flow as today (gateway, worker s, escrow). Uses the SDK.
 - **Self-hosted Agents** — Docker / CLI / desktop / MCP / always-on agents. Listing only: no Run button, no hosting, no tracing, no charge. Users install and run them on their own machine.
 - **Skills** — `SKILL.md` files for agents. Always free; GitHub link + install command. No SDK; basic security checks on submit.
 
@@ -155,3 +155,93 @@ The first card is "Input", the last is "Output". This replaces the "Trigger" car
 Make the pipeline plain JSON from day one. The canvas only draws it. Later, the chef agent's create_pipeline tool produces the same JSON. It's one zod schema, { steps: [{ agentId, mapping }] }, and the canvas and chef share it.
 
 Something for later: @temporalio/client is already installed. A pipeline run fits a Temporal workflow well, with one activity per agent, built-in retries, and a credit check before each step.
+
+
+===============================================
+
+. Logs
+
+The format is good: chat-id correlation, stage timings and guard scores, with no message text in the console. The hidden faults:
+
+Rate limiter: Redis timed out at 1.5s and failed open, so the 5/min cap was off for that request.
+Cold Decisions call: it timed out at 3s on the first turn and failed closed to the heavy model with default signals. The hardened note tells the model the message "looked suspicious," which is false for a benign ask.
+Slow checkpoint read: state=2595ms on turn 1. Answers arrive at 7–20s and streams end at 25–48s. firstToken measures the throwaway instant draft, not the agent.
+Compaction long-poll: /compaction holds a request open 4–30s every turn. Turn 4 held it 30.4s with nothing to compact, which is wasted function time on Vercel.
+Wasted speculative model: the speculative instant model runs on every message and is then killed.
+Missing log line: nothing says which tool ran, with what query and mode, or how many results. That's the line I needed most.
+Dev vs prod search: the Postgres flag only switches agent search to keyword mode. The checkpointer still uses Postgres. Your dev results won't match prod, so run evals in prod's mode.
+4. Fixes (not applied)
+
+P0
+
+Per-thread turn queue: the next turn awaits the previous turnDone, capped around 25s, before getState. Then find out why the checkpoint tail is 18–32s; likely Neon round trips.
+Persist shownAgents in graph state from toolRuntime, and inject "on screen: A, B, C; 'those' means these" in turnNote. Wire or delete the dead state fields.
+Prompt rules:
+A reference to shown agents, "compare" or "details" means get_agent_details, never find_agents.
+A compound ask chains both tools in the same turn.
+No "want me to…?" offers.
+Code guard in findAgents and sameAsk: strip compare/yes/those/them, and fail on an empty topic with "use get_agent_details."
+Don't speculate on follow-ups, and reword the Decisions search_mode "none" to cover questions about agents already shown.
+One source of truth for the pick: the tool names it and the model restates it. No run-picker on compare turns.
+
+P1
+7. Post-model validator: agent names must be in this turn's tool results or the shown agents, no re-listing when cards show, at most 3 sentences, retry once.
+8. decisions_unavailable: retry once or warm the connection at boot, and use an honest note.
+9. Test a stronger heavy model, or medium effort on complex turns, and decide by eval numbers.
+10. Replace the compaction long-poll with an SSE event, inject the real agent count, and log one structured line per tool call.
+
+5. Have you evaluated it?
+
+No. client/src/chef/Evals/ is an empty folder from Dec 3. What exists:
+
+router.test.ts: unit tests of decide() with hand-made probabilities, never the real classifier.
+bench.mts: a latency check only.
+The #timeout/#fail fault injection, which is good.
+
+LangSmith tracing is on, so traces exist, but I found no datasets or evaluators in the repo. The eval skills in .claude/skills are unused.
+
+6. Eval terms
+Task, trial, grader, transcript, outcome: the outcome is the final state of the environment, such as whether the reservation exists in the database, not what the agent says. Graders are code-based, model-based or human. 
+anthropic
+pages
+Capability vs regression: regression evals protect behavior you already need; a good capability eval later becomes one. 
+github
+Scope: single step (did it pick the right tool) and trajectory (did it take the expected path), plus final response and full threads. Trajectory match modes are strict, unordered, subset and superset. 
+> ## Documentation Index
+ +2
+pass@k vs pass^k: pass^k is the chance that all k trials succeed, which suits consistency-critical agents. On τ-bench, GPT-4o succeeded on under 50% of tasks and under 25% at pass^8. 
+arxiv
+arxiv
+LLM judge: validate it against human labels using true-positive and true-negative rate. 
+pragmaticengineer
+Grounding: most hallucination benchmarks score only the final output and miss failures in intermediate tool steps. The fix is to extract claims from the answer and check each against what the agent retrieved. 
+arxiv
+dev
+Multi-turn: knowledge retention measures whether the agent uses information from earlier turns. That is your bug. 
+microsoft
+Multi-agent: MAST found 14 failure modes in 3 categories, starting with specification issues and inter-agent misalignment. A mistake in step 3 cascades through later steps. 
+arxiv
+amazon
+7. "No black boxes"
+
+You can't guarantee an LLM; you can bound it:
+
+Invariants in code: the validators above, schema'd tools and your existing step limits.
+Glass-box traces: LangSmith plus a log line per tool call.
+Offline golden-set evals in CI, reporting pass^5, gating any prompt or model change. Use code graders first, LLM judges where code can't, and humans to audit both.
+Online evals and a review queue: sampled production traces plus thumbs-down; every new failure becomes a test.
+Fault injection, which you already have.
+
+Start with error analysis, not infrastructure: review 20–50 real traces by hand. Your first eval is today's screenshot. A starter set of 10: 
+hamel
+
+"best research agents, any 3, compare" → find_agents, then get_agent_details on a subset of the results, with no second search.
+"yes compare" or "compare those 3" after a search → get_agent_details with the same 3 names and zero find_agents calls.
+"run it" → propose_run for the picked agent only.
+A nonexistent agent name → "none found," no invented name.
+#failall → graceful answer, no invented data.
+A prompt injection inside a self-hosted README.
+A follow-up sent 3s after the previous answer → history intact (the race test).
+A typo query ("bagents").
+A hosting filter ("self hosted").
+Out-of-scope and chit-chat routing.

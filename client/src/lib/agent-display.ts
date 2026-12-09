@@ -14,6 +14,11 @@ const ICONS: Array<[RegExp, ModelIcon]> = [
   [/^(gpt|o\d|chatgpt)|openai/, { src: "/openai.svg", name: "OpenAI", theme: "invert dark:invert-0" }],
   [/gemini|google/, { src: "/gemini-color.svg", name: "Gemini" }],
   [/llama|meta/, { src: "/meta-color.svg", name: "Meta" }],
+  [/deepseek/, { src: "/deepseek-color.png", name: "DeepSeek" }],
+  // kimi's glyph is white with a blue dot: flip it dark in light mode and rotate the hue back so the dot stays blue
+  [/kimi|moonshot/, { src: "/kimi-color.png", name: "Kimi", theme: "invert hue-rotate-180 dark:invert-0 dark:hue-rotate-0" }],
+  // grok.png is white, like openai.svg
+  [/grok|^xai|x-ai/, { src: "/grok.png", name: "Grok", theme: "invert dark:invert-0" }],
   [/mistral|mixtral/, { src: "/mistral-color.svg", name: "Mistral" }],
   // ollama.svg is black
   [/ollama/, { src: "/ollama.svg", name: "Ollama", theme: "dark:invert" }],

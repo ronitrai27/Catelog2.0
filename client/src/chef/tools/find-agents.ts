@@ -2,9 +2,12 @@ import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import { searchRanked } from "@/search/query";
 import { ensureIndexed, ensureTaskIndexed } from "@/search/sync";
-import { searchTask } from "@/search/task";
-import { chefRequest, type ChefRequest } from "./context";
+import { isConnectionError } from "@/search/db";
+import { skipPostgresSearch } from "@/search/flags";
+import { queryTags, searchTask, taskOnly } from "@/search/task";
+import { chefRequest, toolSignal, type ChefRequest } from "./context";
 import { parseSelection } from "./selection";
+import { asTransient } from "./transient";
 
 /** What the model may pass. Anything else is rejected with a readable message, never thrown. */
 export const FindAgentsArgs = z.object({
@@ -23,13 +26,23 @@ export const FindAgentsArgs = z.object({
       "The task in the user's own words (e.g. research the Indian SaaS market) or the agent name they gave (e.g. Nova research).",
     ),
   mode: z
-    .enum(["task", "name"])
+    .enum(["task", "name", "top"])
     .default("task")
     .describe(
-      'Use "name" ONLY when the user gave a specific agent name, even misspelled (e.g. "Nova research", "job fit agent"). ' +
-        'Descriptions such as "best research agent" or "an agent for reports" are tasks: use "task". When unsure, use "task".',
+      'Use "top" when the user asks for the best, top or most popular agents, with or without a topic ("best agents", "top research agents"): ' +
+        'query is the user\'s own words, results are ranked by rating. ' +
+        'Use "name" ONLY when the user gave a specific agent name, even misspelled (e.g. "Nova research", "job fit agent"). ' +
+        'A described job ("an agent for my report", "research the Indian SaaS market") is a task: use "task". When unsure, use "task".',
     ),
-  limit: z.number().int().min(1).max(6).default(6).describe("How many agents to return (max 6)."),
+  hosting: z
+    .enum(["any", "marketplace", "self_hosted"])
+    .default("any")
+    .describe(
+      'Where the agent runs. "marketplace" = hosted: Catelog runs it (SDK or n8n based) and the user can run it here. ' +
+        '"self_hosted" = open-source agent the user installs and runs themselves (personal assistants, local agents); Catelog never runs it. ' +
+        'Use "self_hosted" when the user asks for a self hosted / open source / local / own-server agent, "marketplace" when they want one that runs here, "any" otherwise.',
+    ),
+  limit: z.number().int().min(1).max(10).default(6).describe("How many agents to return (default 6, max 10: pass 10 only when the user asks for 10)."),
 });
 export type FindAgentsArgs = z.infer<typeof FindAgentsArgs>;
 
@@ -41,6 +54,8 @@ export type AgentCard = {
   ratingAvg: number;
   ratingCount: number;
   models: { id: string; provider?: string }[];
+  /** "self_hosted" agents are installed and run by the user; Catelog never runs them. */
+  hosting?: "marketplace" | "self_hosted";
 };
 
 export type FindAgentsResult = {
@@ -70,6 +85,16 @@ type Enriched = {
   avgLatencyMs: number | null;
   pricingShape: string | null;
   priceFromMicros: number | null;
+  hosting?: "marketplace" | "self_hosted";
+  build?: "sdk" | "n8n" | "open_source";
+  selfHost?: {
+    repoUrl: string;
+    license: string | null;
+    runtime: string[];
+    frameworks: string[];
+    installCommand: string | null;
+    setupSummary: string | null;
+  } | null;
 };
 
 // ─── names ───
@@ -163,7 +188,13 @@ function line(i: number, a: Enriched, reasons: string[]): string {
   ].filter(Boolean);
   // the description is what the model judges the fit on, so it gets most of it
   const desc = a.description.length > 400 ? `${a.description.slice(0, 397)}…` : a.description;
-  return `${i}. ${a.name} — ${desc}\n   ${parts.join(" · ")}${reasons.length ? `\n   why: ${reasons.join("; ")}` : ""}`;
+  const where =
+    a.hosting === "self_hosted"
+      ? `SELF-HOSTED open-source agent (the user installs and runs it; Catelog cannot run it)${
+          a.selfHost ? `: repo ${a.selfHost.repoUrl}${a.selfHost.license ? `, ${a.selfHost.license}` : ""}${a.selfHost.runtime.length ? `, ${a.selfHost.runtime.join("/")}` : ""}${a.selfHost.installCommand ? `, install: ${a.selfHost.installCommand}` : ""}` : ""
+        }`
+      : `runs on the marketplace (${a.build === "n8n" ? "n8n" : "SDK"})`;
+  return `${i}. ${a.name} — ${desc}\n   ${where}\n   ${parts.join(" · ")}${reasons.length ? `\n   why: ${reasons.join("; ")}` : ""}`;
 }
 
 const toCard = (a: Enriched): AgentCard => ({
@@ -173,22 +204,12 @@ const toCard = (a: Enriched): AgentCard => ({
   ratingAvg: a.ratingAvg,
   ratingCount: a.ratingCount,
   models: a.models,
+  hosting: a.hosting,
 });
 
 const fail = (text: string): FindAgentsResult => ({ ok: false, text, agents: [], needsChoice: false });
 
 // ─── search + enrich ───
-
-/** True when the search database could not be reached at all (network, firewall, paused database), as opposed to a bug. */
-function isConnectionError(e: unknown): boolean {
-  const errs = e instanceof AggregateError ? [e, ...e.errors] : [e];
-  return errs.some((x) => {
-    const code = (x as { code?: string } | null)?.code;
-    if (code && ["ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN"].includes(code)) return true;
-    const msg = x instanceof Error ? x.message : String(x);
-    return /timeout exceeded when trying to connect|connection terminated|connect ETIMEDOUT|getaddrinfo/i.test(msg);
-  });
-}
 
 /** Requests that fell back to Convex because the main search database was down. */
 const degraded = new WeakSet<ChefRequest>();
@@ -196,6 +217,11 @@ const degraded = new WeakSet<ChefRequest>();
 /** The model must tell the user why this took longer, so nobody blames the app. */
 const DEGRADED_NOTE =
   "NOTE for the user: the main search database was unreachable, so the answer came from a simpler name match and took a few extra seconds. " +
+  "Say this in one short, friendly sentence and apologise for the wait.";
+
+/** The same, for a search by task or by rating. */
+const DEGRADED_TASK_NOTE =
+  "NOTE for the user: the main search database was unreachable, so these come from a simpler match on descriptions, tags and ratings and may miss an agent. " +
   "Say this in one short, friendly sentence and apologise for the wait.";
 
 /** Name match straight from Convex, when the main search database is down. Names only: no meaning search. */
@@ -239,6 +265,7 @@ async function withSlowNotice<T>(req: ChefRequest, fn: () => Promise<T>): Promis
 
 /** Name lookup. Uses the search index; when the database is unreachable it matches names in Convex instead. */
 async function candidates(req: ChefRequest, q: string) {
+  if (skipPostgresSearch()) return convexNameCandidates(req, q); // MAKE_SKIP_POSTGRES_SEARCH: Convex only, no database call, no "database down" notes
   if (degraded.has(req)) return convexNameCandidates(req, q); // already known to be down: do not wait again
   try {
     return await withSlowNotice(req, () => indexCandidates(req, q));
@@ -346,7 +373,7 @@ async function byName(req: ChefRequest, modelQuery: string, limit: number, stric
   if (list.length === 0) {
     // Nothing is called that. The model may have used "name" for what is really a task ("bestresearch agent"),
     // so search by meaning before giving up; only when that finds nothing too is it "No agent found currently".
-    const byMeaning = await byTask(req, usedRef, limit);
+    const byMeaning = await byTask(req, usedRef, limit, "any");
     if (byMeaning.ok) {
       return { ...byMeaning, text: `No agent is named "${usedRef}", so this is a search by meaning instead.
 ${byMeaning.text}` };
@@ -371,32 +398,168 @@ ${byMeaning.text}` };
   };
 }
 
-/** Task search: by what each agent is built for (description + tags), not by name. Only agents that fit come back. */
-async function taskCandidates(req: ChefRequest, q: string, limit: number): Promise<{ a: Enriched; fit: number }[]> {
-  const hits = await withSlowNotice(req, async () => {
-    await ensureTaskIndexed(req.convex);
-    return searchTask(q, limit);
-  });
-  if (hits === null) throw new Error("TASK_SEARCH_UNAVAILABLE");
-  if (hits.length === 0) return [];
-  const rows = (await req.convex.query(api.chefAgents.enrich, { ids: hits.map((h) => h.id) })) as Enriched[];
+/** Words that carry no topic when matching descriptions without the meaning index. */
+const KEYWORD_STOP = new Set(
+  "a an and are as at be best by can do find for from get give good great i in is it me my of on or our show some tell that the their them this to top we what which who with you your agent agents tool tools ai help want need looking list please pls ranked rating rated rank".split(" "),
+);
+const tokenize = (s: string) =>
+  normName(s)
+    .split(" ")
+    .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w))
+    .filter((w) => w.length >= 3 && !KEYWORD_STOP.has(w));
+
+/** Words that point back at agents already shown, or only say "do something with them": never a topic to search. */
+const REFERENCE_WORDS = new Set(
+  "compare comparison comparing versus vs those these them they both above previous earlier same one ones first second third fourth last it that this yes yeah yep sure okay ok go ahead do any detail details info more about tell explain difference differences between".split(" "),
+);
+const REFERENCE_RE = /\b(compare|comparison|versus|vs|those|these|them|both|the (first|second|third|last) one|that one|this one|yes|details?|difference)\b/i;
+
+/** The words of an ask that name a topic (a job, a field, a kind of agent), after filler and reference words. */
+const topicWords = (s: string) => tokenize(s).filter((w) => !REFERENCE_WORDS.has(w) && !/^\d+$/.test(w));
+
+/**
+ * True when the text only refers back to agents already shown ("compare those 3 agents", "yes compare", "details of
+ * the first one") and names no topic of its own: searching it would return random agents, so it must not be searched.
+ */
+export function isReferenceOnly(text: string): boolean {
+  return REFERENCE_RE.test(text) && topicWords(text).length === 0;
+}
+
+/** Said to the model when a search for a reference-only ask is refused. */
+const REFERENCE_FAIL =
+  "Not searched: this asks about agents the user has already been shown, not for new agents. " +
+  "Call get_agent_details with the exact names of the shown agents (the note about the agent cards on screen lists them; up to 3). " +
+  "If no agents were shown yet, ask the user what task the agents are for.";
+
+/** Said after a successful search, so "find X and compare them" finishes in one turn. */
+const COMPARE_NEXT =
+  " If the user's message also asks to compare these agents or see their details, call get_agent_details next with up to 3 of these names before answering.";
+
+/**
+ * Task search without the meaning index, straight from Convex: tags the ask names count most, then words of the ask
+ * found in the name, description and capabilities. Only agents that match something come back.
+ */
+async function convexTaskCandidates(req: ChefRequest, q: string, limit: number): Promise<{ a: Enriched; fit: number }[]> {
+  const all = (await req.convex.query(api.chefAgents.listForIndex, {})) as {
+    id: string;
+    name: string;
+    description: string;
+    tags: string[];
+    capabilities: string[];
+  }[];
+  const words = [...new Set(tokenize(taskOnly(q)))];
+  const wanted = queryTags(q);
+  const scored = all
+    .map((a) => {
+      const tagHits = a.tags.filter((t) => wanted.has(t)).length;
+      const hay = new Set(tokenize(`${a.name} ${a.description} ${a.capabilities.join(" ")}`));
+      const wordHits = words.filter((w) => hay.has(w)).length;
+      return { id: a.id, score: tagHits * 2 + wordHits };
+    })
+    .filter((c) => c.score > 0)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, Math.max(limit, 12));
+  if (scored.length === 0) return [];
+  const best = scored[0].score;
+  const rows = (await req.convex.query(api.chefAgents.enrich, { ids: scored.map((c) => c.id) })) as Enriched[];
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return hits.flatMap((h) => {
-    const a = byId.get(h.id); // archived and suspended agents have no row here
-    return a ? [{ a, fit: 0.7 + 0.3 * h.relevance }] : [];
+  return scored.flatMap((c) => {
+    const a = byId.get(c.id);
+    return a ? [{ a, fit: 0.7 + 0.3 * (c.score / best) }] : [];
   });
 }
 
-async function byTask(req: ChefRequest, query: string, limit: number): Promise<FindAgentsResult> {
-  const found = await taskCandidates(req, query, limit);
+/** Task search: by what each agent is built for (description + tags), not by name. Only agents that fit come back. */
+async function taskCandidates(req: ChefRequest, q: string, limit: number): Promise<{ a: Enriched; fit: number }[]> {
+  if (skipPostgresSearch()) return convexTaskCandidates(req, q, limit); // MAKE_SKIP_POSTGRES_SEARCH: no embedding, no database
+  if (degraded.has(req)) return convexTaskCandidates(req, q, limit); // already known to be down: do not wait again
+  try {
+    const hits = await withSlowNotice(req, async () => {
+      await ensureTaskIndexed(req.convex);
+      toolSignal.getStore()?.throwIfAborted(); // timed out or stopped while indexing: do not start the search
+      return searchTask(q, limit);
+    });
+    if (hits === null) throw new Error("TASK_SEARCH_UNAVAILABLE");
+    toolSignal.getStore()?.throwIfAborted();
+    if (hits.length === 0) return [];
+    const rows = (await req.convex.query(api.chefAgents.enrich, { ids: hits.map((h) => h.id) })) as Enriched[];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return hits.flatMap((h) => {
+      const a = byId.get(h.id); // archived and suspended agents have no row here
+      return a ? [{ a, fit: 0.7 + 0.3 * h.relevance }] : [];
+    });
+  } catch (e) {
+    // the database is down, or the meaning search could not embed the ask: answer from Convex instead of failing
+    if (!isConnectionError(e) && !(e instanceof Error && e.message === "TASK_SEARCH_UNAVAILABLE")) throw e;
+    console.error("[chef:find_agents] task search unavailable, matching descriptions and tags in Convex:", e instanceof Error ? e.message : e);
+    degraded.add(req);
+    return convexTaskCandidates(req, q, limit);
+  }
+}
+
+/** Words that only say "good agent", not what it does: what is left after them is the topic. */
+const NOT_A_TOPIC =
+  /\b(best|top|good|great|popular|recommended|highest|rated|leading|famous|some|the|any|all|what|which|who|are|is|r|u|me|show|list|give|tell|your|you|have|agents?|tools?|options?|ones?|please|pls|hey|hi|hello|for|find|ranked?|ranking|rating|ratings|sorted?|order|ordered|by|in|of|and|on|with|\d+)\b/gi;
+
+/** Highest rated, with few reviews pulled toward an average so one 5-star review does not beat twelve 4.7s. */
+const ratingScore = (a: { ratingAvg: number; ratingCount: number }) => (a.ratingAvg * a.ratingCount + 3.5 * 3) / (a.ratingCount + 3);
+
+/** The user named the order ("ranked by rating", "highest rated"): show exactly that, by the stars they see on the cards. */
+const asksRatingOrder = (text: string) =>
+  /\b(ranked?|sorted?|ordered?)\b[^.]*\brat(ing|ed|ings)\b|\b(highest|top|best)[- ]rated\b|\bby (rating|stars)\b/i.test(text);
+type Hosting = "any" | "marketplace" | "self_hosted";
+const hostOk = (h: Hosting) => (a: { hosting?: string }) => h === "any" || (h === "self_hosted" ? a.hosting === "self_hosted" : a.hosting !== "self_hosted");
+const hostLabel = (h: Hosting) => (h === "self_hosted" ? "self-hosted " : h === "marketplace" ? "marketplace-hosted " : "");
+/** When the answer is filtered by hosting, look at more candidates first so the filter does not empty the list. */
+const wider = (h: Hosting, limit: number) => (h === "any" ? limit : Math.max(limit, 20));
+
+const byStars = (x: { ratingAvg: number; ratingCount: number }, y: { ratingAvg: number; ratingCount: number }) =>
+  y.ratingAvg - x.ratingAvg || y.ratingCount - x.ratingCount;
+
+/** "best agents" / "top research agents": the best rated, overall or within the topic the user named. */
+async function byTop(req: ChefRequest, query: string, limit: number, hosting: Hosting): Promise<FindAgentsResult> {
+  const topic = `${query} ${req.lastUserText}`.replace(NOT_A_TOPIC, " ").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim();
+  let pool: Enriched[];
+  if (topic.length >= 3) {
+    // the user's own sentence finds more of the topic than the stripped words do (the meaning search cuts off by distance)
+    pool = (await taskCandidates(req, req.lastUserText.trim() || topic, wider(hosting, 12))).map((c) => c.a);
+  } else {
+    const all = (await req.convex.query(api.chefAgents.listForIndex, {})) as { id: string; ratingAvg: number; ratingCount: number }[];
+    const best = [...all].sort((x, y) => ratingScore(y) - ratingScore(x)).slice(0, 30);
+    pool = (await req.convex.query(api.chefAgents.enrich, { ids: best.map((a) => a.id) })) as Enriched[];
+  }
+  pool = pool.filter(hostOk(hosting));
+  if (pool.length === 0) return byTask(req, query, limit, hosting);
+  const stars = asksRatingOrder(`${query} ${req.lastUserText}`);
+  const ranked = pool
+    .sort((x, y) => (stars ? byStars(x, y) : ratingScore(y) - ratingScore(x)) || y.totalRuns - x.totalRuns)
+    .slice(0, limit);
+  const scope = topic.length >= 3 ? `for "${topic}"` : "across the marketplace";
+  return {
+    ok: true,
+    text:
+      `The ${ranked.length} best rated ${hostLabel(hosting)}agents ${scope}, ${stars ? "highest star rating first" : "best first"}. The user sees them as selectable cards, so do not list them again; ` +
+      `say in a sentence or two which stands out and why (its rating and what its description says it does).${COMPARE_NEXT}\n` +
+      ranked.map((a, i) => line(i + 1, a, rank(a, 1).reasons)).join("\n") +
+      (degraded.has(req) ? `\n${DEGRADED_TASK_NOTE}` : ""),
+    agents: ranked.map(toCard),
+    needsChoice: ranked.length > 1,
+    preselect: ranked[0].slug,
+  };
+}
+
+async function byTask(req: ChefRequest, query: string, limit: number, hosting: Hosting): Promise<FindAgentsResult> {
+  const found = (await taskCandidates(req, query, wider(hosting, limit))).filter(({ a }) => hostOk(hosting)(a));
   if (found.length === 0) {
     return fail(
-      `No agent found currently for "${query}". Tell the user: "No agent found currently." and suggest describing the task differently (what to do, for whom, the output they want).`,
+      `No ${hostLabel(hosting)}agent found currently for "${query}". Tell the user: "No agent found currently." and suggest describing the task differently (what to do, for whom, the output they want).`,
     );
   }
+  // "ranked by rating" / "highest rated": the user chose the order, so rating decides it among the agents that fit
+  const byRating = asksRatingOrder(`${query} ${req.lastUserText ?? ""}`);
   const ranked = found
     .map(({ a, fit }) => ({ a, ...rank(a, fit) }))
-    .sort((x, y) => y.score - x.score)
+    .sort((x, y) => (byRating ? byStars(x.a, y.a) || y.score - x.score : y.score - x.score))
     .slice(0, limit);
   return {
     ok: true,
@@ -404,9 +567,10 @@ async function byTask(req: ChefRequest, query: string, limit: number): Promise<F
       (ranked.length === 1
         ? `One agent is built for "${query}"; the others in the catalogue do different jobs. The user sees it as a card, so do not list it again; ` +
           `say in a sentence why it fits (from its description).\n`
-        : `${ranked.length} agents fit "${query}", best first; agents built for other jobs were left out. The user sees them as selectable cards ` +
-          `and picks one, so do not list them again; say in a sentence or two which looks best and why, based on what each description says it does.\n`) +
-      ranked.map((r, i) => line(i + 1, r.a, r.reasons)).join("\n"),
+        : `${ranked.length} ${hostLabel(hosting)}agents fit "${query}", ${byRating ? "highest rated first" : "best first"}; agents built for other jobs were left out. The user sees them as selectable cards ` +
+          `and picks one, so do not list them again; say in a sentence or two which looks best and why, based on what each description says it does.${COMPARE_NEXT}\n`) +
+      ranked.map((r, i) => line(i + 1, r.a, r.reasons)).join("\n") +
+      (degraded.has(req) ? `\n${DEGRADED_TASK_NOTE}` : ""),
     agents: ranked.map((r) => toCard(r.a)),
     needsChoice: ranked.length > 1,
     preselect: ranked[0].a.slug,
@@ -426,13 +590,19 @@ export async function findAgents(rawArgs: unknown): Promise<FindAgentsResult> {
     const why = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
     return fail(`The find_agents call was invalid (${why}). Call it again with a short query and mode "task" or "name".`);
   }
-  const { query, mode, limit } = parsed.data;
+  const { query, mode, limit, hosting } = parsed.data;
 
   try {
     // a card the user clicked beats whatever the model wrote
     const picked = parseSelection(req.lastUserText);
     if (picked) return await byName(req, picked, limit, true);
-    return mode === "name" ? await byName(req, query, limit, false) : await byTask(req, query, limit);
+    // "compare those 3", "yes compare": nothing to search for, the user means the cards already shown
+    if (isReferenceOnly(query) || (topicWords(query).length === 0 && isReferenceOnly(req.lastUserText))) {
+      console.log(`[chef:find_agents] refused a reference-only search: query="${query.slice(0, 80)}"`);
+      return fail(REFERENCE_FAIL);
+    }
+    if (mode === "top") return await byTop(req, query, limit, hosting);
+    return mode === "name" ? await byName(req, query, limit, false) : await byTask(req, query, limit, hosting);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[chef:find_agents] failed:", msg);
@@ -440,10 +610,10 @@ export async function findAgents(rawArgs: unknown): Promise<FindAgentsResult> {
       return fail("Agent search is not configured on the server. Tell the user it is unavailable right now; do not invent agents.");
     }
     if (isConnectionError(e)) {
-      return fail(
+      return asTransient(fail(
         "The agent search could not run: the search database is unreachable (a network or connection problem on our side, not a missing agent). " +
           "Tell the user exactly that, apologise for the delay, do not claim the agent does not exist, do not invent agents, and offer to try again.",
-      );
+      ));
     }
     return fail("Agent search failed because of an unexpected error. Tell the user briefly, do not invent agents, and offer to try again.");
   }

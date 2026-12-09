@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Check, Circle, ExternalLink, Layers, Star, Wrench, X } from "lucide-react";
+import { Check, Circle, ExternalLink, Layers, ListChecks, ListTodo, Star, Wrench, X } from "lucide-react";
 import {
   Trace,
   TraceCollapsible,
@@ -25,6 +25,7 @@ import { AgentLogo } from "./agent-logo";
 import { ModelLogos } from "./agent-card";
 import { openRun } from "./runs/run-store";
 import { ChefMarkdown } from "./chef-markdown";
+import { useTraceOpen } from "./trace-state";
 
 /** Small light-grey dot matrix, used instead of a spinner while the chef works. */
 export function ThinkingMatrix() {
@@ -46,6 +47,19 @@ export type PickAgent = {
   ratingAvg: number;
   ratingCount: number;
   models: { id: string; provider?: string }[];
+  /** "self_hosted": the user installs and runs it; Catelog never runs it. */
+  hosting?: "marketplace" | "self_hosted";
+};
+
+export type PickSkill = {
+  slug: string;
+  name: string;
+  description: string;
+  categories: string[];
+  ratingAvg: number;
+  ratingCount: number;
+  repo: string | null;
+  license: string;
 };
 
 export type ToolStatus = "queued" | "running" | "done" | "error" | "stopped";
@@ -77,8 +91,13 @@ export type Block =
       step: number;
       needsChoice: boolean;
       preselect?: string;
+      /** What this search was for; the heading of its section when several searches share one picker. */
+      label?: string;
       agents: PickAgent[];
+      /** Set by ChefBlocks when several searches are merged into one picker (not sent by the server). */
+      groups?: { label?: string; agents: PickAgent[] }[];
     }
+  | { kind: "skills"; id: string; step: number; skills: PickSkill[] }
   | { kind: "runs"; id: string; step: number; runs: RunRow[] };
 
 type ToolB = Extract<Block, { kind: "tool" }>;
@@ -99,12 +118,13 @@ const fmtSecs = (ms: number) => `${Math.max(1, Math.round(ms / 1000))}s`;
 
 /** "Thought for 5s": the model's reasoning summary, open while it streams and folded away when done. */
 function ReasoningBlock({ b }: { b: Extract<Block, { kind: "reasoning" }> }) {
-  const [open, setOpen] = useState(true);
+  // open while it streams and folded away when done, unless the user opened or closed it themselves
+  const [open, setOpen, touched] = useTraceOpen(`reasoning:${b.id}`, true);
   useEffect(() => {
-    if (!b.done) return;
+    if (!b.done || touched) return;
     const t = setTimeout(() => setOpen(false), 700);
     return () => clearTimeout(t);
-  }, [b.done]);
+  }, [b.done, touched, setOpen]);
 
   return (
     <Trace>
@@ -151,6 +171,12 @@ const TOOL_LABELS: Record<
         ? `Looked up agent “${String(a.query ?? "").slice(0, 40)}”`
         : `Searched agents for “${String(a.query ?? "").slice(0, 40)}”`,
     failed: "Failed to search agents",
+  },
+  find_skills: {
+    queued: "Search skills",
+    running: "Searching skills…",
+    done: (a) => `Searched skills for “${String(a.query ?? "").slice(0, 40)}”`,
+    failed: "Failed to search skills",
   },
   get_agent_details: {
     queued: "Read agent details",
@@ -201,6 +227,69 @@ function toolTitle(b: ToolB): string {
 /** "Retry (2/2)" while the second attempt runs, and on a result that needed it. */
 function retryLabel(b: ToolB): string | null {
   return b.attempt && b.maxAttempts && b.attempt > 1 ? `Retry (${b.attempt}/${b.maxAttempts})` : null;
+}
+
+
+// ─── task queue ───
+
+/**
+ * The to-do list of a turn that needs several tools: "N to do" (waiting and running) and "N completed", each a
+ * collapsible Trace section. Open state is kept in the trace store, so the user's toggle wins.
+ */
+function TaskQueue({ tools, reasoning }: { tools: ToolB[]; reasoning: Extract<Block, { kind: "reasoning" }>[] }) {
+  const todo = tools.filter((t) => t.status === "queued" || t.status === "running");
+  const finished = tools.filter((t) => t.status !== "queued" && t.status !== "running");
+  const [todoOpen, setTodoOpen] = useTraceOpen("queue:todo", true);
+  const [doneOpen, setDoneOpen] = useTraceOpen("queue:done", true);
+  return (
+    <div className="flex flex-col gap-1.5">
+      {reasoning.map((r) => (
+        <ReasoningBlock key={r.id} b={r} />
+      ))}
+      {todo.length > 0 && (
+        <Trace>
+          <TraceCollapsible open={todoOpen} onOpenChange={setTodoOpen}>
+            <TraceCollapsibleTrigger>
+              <TraceLine>
+                <TraceIcon>
+                  <ListTodo />
+                </TraceIcon>
+                <TraceTitle>{todo.length} to do</TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <Trace>
+                {todo.map((b) => (
+                  <ToolItem key={b.id} b={b} />
+                ))}
+              </Trace>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        </Trace>
+      )}
+      {finished.length > 0 && (
+        <Trace>
+          <TraceCollapsible open={doneOpen} onOpenChange={setDoneOpen}>
+            <TraceCollapsibleTrigger>
+              <TraceLine>
+                <TraceIcon>
+                  <ListChecks />
+                </TraceIcon>
+                <TraceTitle>{finished.length} completed</TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <Trace>
+                {finished.map((b) => (
+                  <ToolItem key={b.id} b={b} />
+                ))}
+              </Trace>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        </Trace>
+      )}
+    </div>
+  );
 }
 
 // ─── my runs table ───
@@ -332,6 +421,7 @@ function ToolItem({ b }: { b: ToolB }) {
   const retry = retryLabel(b);
   const time = live ? (b.status === "running" ? secs(elapsed) : "queued") : b.durationMs !== undefined ? secs(b.durationMs) : null;
   const failed = b.status === "error";
+  const [open, setOpen] = useTraceOpen(`tool:${b.id}`, failed);
   const line = (
     <TraceLine status={b.status === "running" ? "running" : b.status === "queued" ? "pending" : failed ? "error" : b.status === "stopped" ? "pending" : undefined}>
       <TraceIcon>
@@ -343,7 +433,7 @@ function ToolItem({ b }: { b: ToolB }) {
   );
   if (live || b.status === "stopped") return line;
   return (
-    <TraceCollapsible defaultOpen={failed}>
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-2">
         <ToolDetails b={b} />
@@ -361,6 +451,42 @@ const summary = (tools: ToolB[]) => {
   return `Ran ${n} tool${n === 1 ? "" : "s"}${failed ? `, ${failed} failed` : ""}${stopped ? `, ${stopped} stopped` : ""}`;
 };
 
+/** One model step of a run: its thinking and the tools it called, collapsible, with its open state kept in the store. */
+function StepSuite({
+  step,
+  count,
+  live,
+  failedCount,
+  slowest,
+  children,
+}: {
+  step: number;
+  count: number;
+  live: boolean;
+  failedCount: number;
+  slowest: number;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useTraceOpen(`suite:${step}`, true);
+  return (
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={live ? "running" : failedCount ? "error" : undefined}>
+          <TraceIcon>
+            <Layers />
+          </TraceIcon>
+          <TraceTitle>
+            Step {step + 1}, {count} tool{count === 1 ? "" : "s"}
+            {failedCount ? `, ${failedCount} failed` : ""}
+          </TraceTitle>
+          {!live && slowest > 0 && <TraceDescription>{secs(slowest)}</TraceDescription>}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>{children}</TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
+}
+
 /**
  * The agent's tool work for one answer, live from the SSE tool events: a collapsible run ("Ran 4 tools, 1 failed"),
  * a collapsible suite per model step (its thinking + the tools that step called, run in parallel), and each tool with
@@ -371,7 +497,7 @@ function ToolRun({ tools, reasoning }: { tools: ToolB[]; reasoning: Extract<Bloc
   const failed = tools.some((t) => t.status === "error");
   const steps = [...new Set(tools.map((t) => t.step))].sort((x, y) => x - y);
   const total = tools.reduce((m, t) => m + (t.durationMs ?? 0), 0);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useTraceOpen("tool-run", true);
   return (
     <Trace>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
@@ -401,21 +527,9 @@ function ToolRun({ tools, reasoning }: { tools: ToolB[]; reasoning: Extract<Bloc
               if (steps.length === 1) return <div key={step}>{body}</div>;
               const slowest = Math.max(0, ...items.map((t) => t.durationMs ?? 0));
               return (
-                <TraceCollapsible key={step} defaultOpen>
-                  <TraceCollapsibleTrigger>
-                    <TraceLine status={stepLive ? "running" : stepFailed ? "error" : undefined}>
-                      <TraceIcon>
-                        <Layers />
-                      </TraceIcon>
-                      <TraceTitle>
-                        Step {step + 1}, {items.length} tool{items.length === 1 ? "" : "s"}
-                        {stepFailed ? `, ${stepFailed} failed` : ""}
-                      </TraceTitle>
-                      {!stepLive && slowest > 0 && <TraceDescription>{secs(slowest)}</TraceDescription>}
-                    </TraceLine>
-                  </TraceCollapsibleTrigger>
-                  <TraceCollapsibleContent>{body}</TraceCollapsibleContent>
-                </TraceCollapsible>
+                <StepSuite key={step} step={step} count={items.length} live={stepLive} failedCount={stepFailed} slowest={slowest}>
+                  {body}
+                </StepSuite>
               );
             })}
           </Trace>
@@ -455,6 +569,11 @@ function AgentOption({
         <div className="flex min-w-0 items-center gap-2">
           <AgentLogo name={a.name} logoUrl={a.logoUrl} className="size-7 shrink-0 text-xs" />
           <span className="truncate text-xs font-medium tracking-tight text-foreground">{a.name}</span>
+          {a.hosting === "self_hosted" && (
+            <span className="shrink-0 rounded border border-border px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+              Self-hosted
+            </span>
+          )}
         </div>
         <span
           className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${
@@ -488,7 +607,7 @@ function AgentPicker({
 }) {
   const [slug, setSlug] = useState<string | null>(b.preselect ?? null);
   const [locked, setLocked] = useState(false);
-  const chosen = b.agents.find((a) => a.slug === slug);
+  const chosen = b.agents.find((a) => a.slug === slug); // b.agents is the merged, de-duplicated list
 
   return (
     <motion.div
@@ -497,20 +616,19 @@ function AgentPicker({
       transition={{ duration: 0.35, ease: "easeOut" }}
       className="flex w-full flex-col gap-2.5"
     >
-      {/* one row that scrolls sideways when there are more agents than fit */}
-      <div
-        role="radiogroup"
-        aria-label="Choose an agent"
-        className="scrollbar-thin -mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-2"
-      >
-        {b.agents.map((a) => (
-          <AgentOption
-            key={a.slug}
-            a={a}
-            selected={a.slug === slug}
-            locked={locked}
-            onPick={() => !locked && setSlug(a.slug)}
-          />
+      {/* one row per search that scrolls sideways when there are more agents than fit; several searches share this one picker */}
+      <div role="radiogroup" aria-label="Choose an agent" className="flex flex-col gap-2.5">
+        {(b.groups ?? [{ label: undefined, agents: b.agents }]).map((g, gi) => (
+          <div key={`${gi}-${g.label ?? ""}`} className="flex flex-col gap-1.5">
+            {b.groups && g.label && (
+              <span className="px-1 text-[11px] font-medium capitalize text-muted-foreground">{g.label}</span>
+            )}
+            <div className="scrollbar-thin -mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-2">
+              {g.agents.map((a) => (
+                <AgentOption key={a.slug} a={a} selected={a.slug === slug} locked={locked} onPick={() => !locked && setSlug(a.slug)} />
+              ))}
+            </div>
+          </div>
         ))}
       </div>
       <div className="flex items-center justify-end gap-2">
@@ -542,6 +660,70 @@ function AgentPicker({
   );
 }
 
+/** Skill results: free SKILL.md packages the user installs themselves, so there is nothing to pick or run, only Open. */
+function SkillCards({ b }: { b: Extract<Block, { kind: "skills" }> }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: "easeOut" }}
+      className="scrollbar-thin -mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-2"
+    >
+      {b.skills.map((k) => (
+        <a
+          key={k.slug}
+          href={`/space/marketplace/skills/${k.slug}`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex w-[calc((100%-1rem)/3)] min-w-[220px] shrink-0 snap-start flex-col justify-between gap-2 rounded-lg border border-border/70 bg-neutral-50/50 p-2.5 text-left transition-all hover:border-foreground/30 dark:border-neutral-800/80 dark:bg-neutral-950/40"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-medium tracking-tight text-foreground">{k.name}</span>
+            <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+          </div>
+          <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{k.description}</p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 text-xs tabular-nums text-foreground">
+              <Star className="size-3.5 fill-amber-400 text-amber-400" strokeWidth={1.5} />
+              {k.ratingCount > 0 ? k.ratingAvg.toFixed(1) : "–"}
+              <span className="text-muted-foreground">({k.ratingCount})</span>
+            </span>
+            <span className="truncate rounded border border-border px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+              {k.categories[0] ?? "skill"}
+            </span>
+          </div>
+        </a>
+      ))}
+    </motion.div>
+  );
+}
+
+/**
+ * Several searches in one turn ("research, lead and outreach agents") share ONE picker: the agents are
+ * de-duplicated across searches and each search keeps its own section.
+ */
+function mergeAgentBlocks(blocks: Block[]): Block[] {
+  type A = Extract<Block, { kind: "agents" }>;
+  const agentBlocks = blocks.filter((b): b is A => b.kind === "agents");
+  if (agentBlocks.length < 2) return blocks;
+  const seen = new Set<string>();
+  const groups: { label?: string; agents: PickAgent[] }[] = [];
+  for (const ab of [...agentBlocks].sort((x, y) => x.step - y.step)) {
+    const fresh = ab.agents.filter((a) => !seen.has(a.slug));
+    fresh.forEach((a) => seen.add(a.slug));
+    if (fresh.length) groups.push({ label: ab.label, agents: fresh });
+  }
+  const first = agentBlocks[0];
+  const merged: A = {
+    ...first,
+    needsChoice: seen.size > 1,
+    agents: groups.flatMap((g) => g.agents),
+    groups: groups.length > 1 ? groups : undefined,
+  };
+  let placed = false;
+  return blocks.flatMap((b) => (b.kind !== "agents" ? [b] : placed ? [] : ((placed = true), [merged])));
+}
+
 /** Reasoning, the tool run and the agent picker / runs table for one user message. */
 export function ChefBlocks({
   blocks,
@@ -556,7 +738,7 @@ export function ChefBlocks({
   // Within one step the thinking always sits above the tool and the picker, whichever arrived first
   const rank = (b: Block) => (b.kind === "reasoning" ? 0 : b.kind === "tool" ? 1 : 2);
   const stepOf = (b: Block) => (b.kind === "reasoning" ? Number(b.id.slice(1)) || 0 : b.step);
-  const ordered = blocks
+  const ordered = mergeAgentBlocks(blocks)
     .map((b, i) => ({ b, i }))
     .sort((x, y) => stepOf(x.b) - stepOf(y.b) || rank(x.b) - rank(y.b) || x.i - y.i)
     .map((x) => x.b)
@@ -578,10 +760,20 @@ export function ChefBlocks({
         if (b.kind === "tool" || inRun(b)) {
           if (runPlaced) return null;
           runPlaced = true;
-          return <ToolRun key="tool-run" tools={tools} reasoning={reasoning.filter(inRun)} />;
+          return (
+            <Fragment key="tool-run">
+              {/* several tools: the queue is the whole view (each row opens to input / attempts / result); one tool: the plain run */}
+              {tools.length >= 2 ? (
+                <TaskQueue tools={tools} reasoning={reasoning.filter(inRun)} />
+              ) : (
+                <ToolRun tools={tools} reasoning={reasoning.filter(inRun)} />
+              )}
+            </Fragment>
+          );
         }
         if (b.kind === "reasoning") return <ReasoningBlock key={`${b.kind}-${b.id}`} b={b} />;
         if (b.kind === "runs") return <RunsTable key={`${b.kind}-${b.id}`} b={b} />;
+        if (b.kind === "skills") return <SkillCards key={`${b.kind}-${b.id}`} b={b} />;
         return <AgentPicker key={`${b.kind}-${b.id}`} b={b} onConfirm={onConfirm} />;
       })}
     </div>

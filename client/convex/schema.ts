@@ -381,6 +381,31 @@ export default defineSchema({
     decidedAt: v.optional(v.number()),
   }).index("by_proposal", ["proposalId"]),
 
+  // Thumbs up/down on a chef reply, with a snapshot of the exchange, for admin review and (later) evals.
+  // One row per user per reply: voting again updates it, un-voting deletes it. Nothing here is read by the agent.
+  chef_feedback: defineTable({
+    chatId: v.string(),
+    userId: v.string(),
+    /** The assistant reply that was voted on (chat_messages.messageId). */
+    messageId: v.string(),
+    vote: v.union(v.literal("up"), v.literal("down")),
+    /** Snapshots at vote time, so later edits, rewinds or deletes of the chat don't lose what was judged. */
+    replyText: v.string(),
+    userMessageId: v.optional(v.string()),
+    userText: v.optional(v.string()),
+    /** That turn's trace JSON (guard verdict, model, tool calls and timings), as saved on the user message. */
+    trace: v.optional(v.string()),
+    /** LangSmith thread (the chat id) to open the full trace. */
+    langsmithThreadId: v.string(),
+    /** Optional reason the user typed (not collected by the UI yet). */
+    comment: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user_message", ["userId", "messageId"])
+    .index("by_chat", ["chatId"])
+    .index("by_vote_time", ["vote", "updatedAt"]),
+
   // For daily stats store.
   agent_stats_daily: defineTable({
     agentId: v.id("agents"),
@@ -712,6 +737,55 @@ export default defineSchema({
     .index("by_user_created", ["userId", "createdAt"])
     .index("by_run", ["runId"])
     .index("by_ref", ["ref"]),
+
+  // ─── Pipeline index ─────────────────────────────────────────────────
+  // Lets the pipeline builder find next-step agents without scanning the catalog. One row per runnable (hosted)
+  // agent: self-hosted listings are never indexed. `agent_accepts` is an inverted index: one row per required-input
+  // meaning, so "which agents can take a URL / markdown / company name" is a bounded index read at any catalog size.
+  agent_io: defineTable({
+    agentId: v.id("agents"),
+    /** Lowercased name + tags + description, for the search bar. */
+    searchText: v.string(),
+    /** Semantic types of required inputs without a default. */
+    accepts: v.array(v.string()),
+    /** Semantic types this agent's outputs can provide. */
+    provides: v.array(v.string()),
+    /** Static quality score used to order a bucket (rating and volume). */
+    rank: v.number(),
+    schemaVersion: v.string(),
+  })
+    .index("by_agent", ["agentId"])
+    .searchIndex("search_text", { searchField: "searchText" }),
+
+  agent_accepts: defineTable({
+    semType: v.string(),
+    rank: v.number(),
+    agentId: v.id("agents"),
+  })
+    .index("by_type_rank", ["semType", "rank"])
+    .index("by_agent", ["agentId"]),
+
+  // ─── Pipeline runs ──────────────────────────────────────────────────
+  // One row per pipeline execution. Each step is a normal row in `runs` (billed, traced, listed under Runs); this
+  // only keeps the order and the link, so charges, durations, events and outputs are always read live from `runs`.
+  pipeline_runs: defineTable({
+    userId: v.string(),
+    name: v.string(),
+    status: v.union(v.literal("running"), v.literal("succeeded"), v.literal("failed")),
+    steps: v.array(
+      v.object({
+        stepId: v.string(),
+        agentSlug: v.string(),
+        agentName: v.string(),
+        logoUrl: v.optional(v.string()),
+        runId: v.optional(v.id("runs")),
+        status: v.string(), // pending | running | succeeded | failed | skipped
+        error: v.optional(v.string()),
+      }),
+    ),
+    createdAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }).index("by_user_created", ["userId", "createdAt"]),
 
   // ─── Rate Limit Sliding Window ──────────────────────────────────────
   // One document per (keyId, windowMinute). TTL-cleaned by a scheduled job.
