@@ -37,7 +37,9 @@ eggs/
 lib/
 lib64/
 # The web app keeps real source in client/src/lib; the Python "lib/" rule above must not hide it.
-!client/src/lib/
+# !client/src/lib/
+# Shared pipeline schema logic (server + builder) lives here too
+!client/convex/lib/
 parts/
 sdist/
 var/

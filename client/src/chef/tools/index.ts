@@ -6,6 +6,7 @@ import { ProposeRunArgs, proposeRun, type Proposal } from "./propose-run";
 import { GetRunResultsArgs, getRunResults } from "./get-run-results";
 import { ListMyRunsArgs, listMyRuns, type MyRun } from "./list-my-runs";
 import { isTransientResult } from "./transient";
+import { CFG } from "../config";
 
 /**
  * Declared to the model (name, description, schema). The agent's ChefToolRuntime middleware executes them through
@@ -72,14 +73,16 @@ export const getRunResultsTool = tool(async (args) => (await getRunResults(args)
 export const CHEF_TOOLS = [findAgentsTool, findSkillsTool, getAgentDetailsTool, proposeRunTool, listMyRunsTool, getRunResultsTool];
 
 /** How long each tool may take per attempt, and how many retries it gets (timeouts and temporary errors only). */
+// Limits come from the environment (CHEF_TOOL_TIMEOUT_MS, CHEF_TOOL_RETRIES); override one tool here only if it must differ.
+const DEFAULT_POLICY = { timeoutMs: CFG.toolTimeoutMs, retries: CFG.toolRetries };
 export const TOOL_POLICY: Record<string, { timeoutMs: number; retries: number }> = {
-  find_agents: { timeoutMs: 10_000, retries: 1 }, // embedding + vector search
-  find_skills: { timeoutMs: 10_000, retries: 1 },
-  get_agent_details: { timeoutMs: 10_000, retries: 1 },
-  list_my_runs: { timeoutMs: 10_000, retries: 1 },
-  get_run_results: { timeoutMs: 10_000, retries: 1 },
+  find_agents: DEFAULT_POLICY, // embedding + vector search
+  find_skills: DEFAULT_POLICY,
+  get_agent_details: DEFAULT_POLICY,
+  list_my_runs: DEFAULT_POLICY,
+  get_run_results: DEFAULT_POLICY,
   // same proposal id on the retry, so a slow first attempt can't create a second card
-  propose_run: { timeoutMs: 10_000, retries: 1 },
+  propose_run: DEFAULT_POLICY,
 };
 
 export type ToolRun = {

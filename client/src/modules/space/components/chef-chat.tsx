@@ -75,6 +75,35 @@ export function useChefChat(chatId: string | null) {
   const [traces, setTraces] = useState<Record<string, Step[]>>({});
   const [blocks, setBlocks] = useState<Record<string, Block[]>>({});
   const [busy, setBusy] = useState(false);
+  /**
+   * The last answer is shown but the chef is still saving this chat's thread: Send stays disabled (typing is fine) until
+   * the server says it is done, so the next message can never read a half-saved thread. The server holds the request
+   * open instead of the browser polling, so there is no timer here.
+   */
+  const [saving, setSaving] = useState(false);
+  const savingSeq = useRef(0);
+  const waitReady = useCallback(async (cid: string, signal?: AbortSignal) => {
+    for (;;) {
+      const r = (await fetch(`/api/chef/${cid}/ready`, { signal })
+        .then((x) => (x.ok ? x.json() : null))
+        .catch(() => null)) as { ready?: boolean } | null;
+      if (!r || r.ready || signal?.aborted) return; // unreachable or signed out: never block the user
+    }
+  }, []);
+  const holdUntilSaved = useCallback(
+    (cid: string) => {
+      const seq = ++savingSeq.current;
+      setSaving(true);
+      void waitReady(cid).finally(() => {
+        if (savingSeq.current === seq) setSaving(false);
+      });
+    },
+    [waitReady],
+  );
+  useEffect(() => {
+    savingSeq.current++;
+    setSaving(false);
+  }, [chatId]);
   /** Turns that failed, by user message id: shown in the chat as an error bubble with a Retry button. */
   const [errors, setErrors] = useState<Record<string, { message: string; detail?: string }>>({});
   /** Ids removed by a rewind: hidden right away, before Convex catches up. */
@@ -161,11 +190,17 @@ export function useChefChat(chatId: string | null) {
     async (a: HitlAnswer): Promise<boolean> => {
       if (!chatId) return false;
       try {
-        const res = await fetch(`/api/chef/${chatId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resume: a }),
-        });
+        let res: Response;
+        for (;;) {
+          res = await fetch(`/api/chef/${chatId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ resume: a }),
+          });
+          // the turn that put the card up is still saving: wait for the server to say so, then send the answer again
+          if (res.status !== 409 || ((await res.clone().json().catch(() => null)) as { code?: string } | null)?.code !== "TURN_BUSY") break;
+          await waitReady(chatId);
+        }
         if (!res.ok || !res.body) {
           const err = (await res.json().catch(() => null)) as { error?: string } | null;
           toast.error(err?.error ?? "Couldn't send your answer. Please try again.");
@@ -191,13 +226,14 @@ export function useChefChat(chatId: string | null) {
             if (event === "error") failed = true;
           }
         }
+        holdUntilSaved(chatId);
         return !failed;
       } catch {
         toast.error("Connection lost. Please try again.");
         return false;
       }
     },
-    [chatId],
+    [chatId, waitReady, holdUntilSaved],
   );
 
   /** Stop: abort the stream. The server keeps what was already said; unfinished steps are marked stopped here. */
@@ -282,6 +318,7 @@ export function useChefChat(chatId: string | null) {
       }));
     };
 
+    let handedOff = false;
     try {
       const res = await fetch(`/api/chef/${targetChatId}`, {
         method: "POST",
@@ -307,6 +344,17 @@ export function useChefChat(chatId: string | null) {
         return;
       }
       if (res.status === 409) {
+        const refusal = (await res.json().catch(() => null)) as { code?: string } | null;
+        if (refusal?.code === "TURN_BUSY") {
+          // the last answer is still being saved: wait for the server to say so, then send this same message again
+          await waitReady(targetChatId, ac.signal);
+          if (ac.signal.aborted) {
+            markStopped();
+            return;
+          }
+          handedOff = true;
+          return await run(targetChatId, text, id);
+        }
         // an approval card is still open: the question is not taken
         setLocal((l) => l.filter((m) => m.id !== id));
         setTraces(({ [id]: _drop, ...rest }) => rest);
@@ -413,11 +461,14 @@ export function useChefChat(chatId: string | null) {
       if (ac.signal.aborted) markStopped();
       else fail("Connection lost. Please try again.");
     } finally {
-      if (inflight.current === ac) inflight.current = null;
-      setBusy(false);
-      if (!ac.signal.aborted) void watchCompaction(targetChatId);
+      if (!handedOff) {
+        if (inflight.current === ac) inflight.current = null;
+        setBusy(false);
+        holdUntilSaved(targetChatId);
+        if (!ac.signal.aborted) void watchCompaction(targetChatId);
+      }
     }
-  }, [watchCompaction]);
+  }, [watchCompaction, waitReady, holdUntilSaved]);
 
   /**
    * Rewind to just before this user message: the chef's history (LangGraph checkpoint) and the chat both go back,
@@ -426,11 +477,17 @@ export function useChefChat(chatId: string | null) {
   const rewind = useCallback(
     async (userMsg: ChatMsg): Promise<string | null> => {
       if (!chatId) return null;
-      const res = await fetch(`/api/chef/${chatId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rewind: { messageId: userMsg.id } }),
-      }).catch(() => null);
+      let res: Response | null = null;
+      for (;;) {
+        res = await fetch(`/api/chef/${chatId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rewind: { messageId: userMsg.id } }),
+        }).catch(() => null);
+        // the last answer is still being saved: wait for the server to say so, then rewind
+        if (res?.status !== 409 || ((await res.clone().json().catch(() => null)) as { code?: string } | null)?.code !== "TURN_BUSY") break;
+        await waitReady(chatId);
+      }
       const body = (await res?.json().catch(() => null)) as { ok?: boolean; text?: string; error?: string } | null;
       if (!res?.ok || !body?.ok) {
         toast.error(body?.error ?? "Couldn't rewind. Please try again.");
@@ -443,7 +500,7 @@ export function useChefChat(chatId: string | null) {
       setBlocks((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !gone.includes(k))));
       return body.text || userMsg.text;
     },
-    [chatId, messages],
+    [chatId, messages, waitReady],
   );
 
   /** Send the same question again (same id, so nothing is duplicated). */
@@ -454,7 +511,7 @@ export function useChefChat(chatId: string | null) {
     [chatId, send],
   );
 
-  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, compaction, send, stop, rewind, answer, retry, openProposal };
+  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, saving, compaction, send, stop, rewind, answer, retry, openProposal };
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -492,8 +549,9 @@ function publicDetail(v: unknown): unknown {
     return Object.fromEntries(Object.entries(v).filter(([k]) => !PRIVATE_KEYS.has(k)).map(([k, x]) => [k, publicDetail(x)]));
   return v;
 }
+/** The answer step is shown as "Working" (older saved traces say "Reply" or "Instant reply …"). */
 function publicLabel(label: string): string {
-  return label.replace(/^Instant reply\b.*/, "Reply").replace(/^(Agent)\s*·.*$/, "$1");
+  return label.replace(/^Instant reply\b.*/, "Working").replace(/^Reply$/, "Working").replace(/^(Agent)\s*·.*$/, "$1");
 }
 
 function StepLine({ s, tick }: { s: Step; tick: number }) {
@@ -506,7 +564,8 @@ function StepLine({ s, tick }: { s: Step; tick: number }) {
       {time && <TraceDescription>{time}</TraceDescription>}
     </TraceLine>
   );
-  if (running || s.detail === undefined) return line;
+  // the answer step ("Working", saved before as "Reply") never shows a details card, in new or older chats
+  if (running || s.detail === undefined || s.id === "reply") return line;
   return (
     <TraceCollapsible>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>

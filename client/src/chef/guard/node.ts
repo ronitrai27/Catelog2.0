@@ -6,6 +6,7 @@ import { promptGuardScore, PromptGuardError } from "./prompt-guard";
 import { GUARD_QUESTIONS, guardInput } from "./questions";
 import { decide } from "./router";
 import { chefRequest } from "../tools/context";
+import { CFG } from "../config";
 
 /** Hard-coded reply for a refused turn. Never produced by a model. */
 export const REFUSAL_TEXT =
@@ -28,10 +29,9 @@ export function refusalFor(reason: string | undefined): string {
 }
 
 const MAX_CHARS = 4000;
-/** Each classifier gets this long; they run side by side, so the worst case is one timeout, not two. */
-const CLASSIFIER_TIMEOUT_MS = 3000;
-/** A failed Decisions call (timeout, network, HTTP error) is tried once more: a failure now means the turn is refused. */
-const DECISIONS_RETRY_TIMEOUT_MS = 2500;
+// Timeouts come from CFG (env): each classifier gets CHEF_GUARD_TIMEOUT_MS and run side by side, so the worst case is
+// one timeout, not two. A failed Decisions call is tried once more (CHEF_GUARD_RETRY_TIMEOUT_MS): a failure after that
+// means the turn is refused.
 
 function lastText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -60,14 +60,13 @@ export function runClassifiers(text: string, lastAssistant: string, phase: strin
       (async () => {
         const input = guardInput(text, lastAssistant, phase, shownAgents);
         try {
-          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CLASSIFIER_TIMEOUT_MS });
-        } catch (e) {
-          console.warn(`[chef:guard] Decisions failed (${errText(e)}), retrying once`);
-          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: DECISIONS_RETRY_TIMEOUT_MS });
+          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardTimeoutMs });
+        } catch {
+          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardRetryTimeoutMs });
         }
       })(),
     ),
-    timed(promptGuardScore(text, { timeoutMs: CLASSIFIER_TIMEOUT_MS })),
+    timed(promptGuardScore(text, { timeoutMs: CFG.guardTimeoutMs })),
   ]).then(([decR, pgR]) => ({ decR, pgR }));
 }
 
@@ -117,16 +116,20 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
       promptGuard: pgR.ok
         ? { model: process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m", ms: pgR.ms, score: Number(pgR.value.toFixed(4)) }
         : { model: process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m", ms: pgR.ms, error: pgR.error },
-      timeoutMs: CLASSIFIER_TIMEOUT_MS,
+      timeoutMs: CFG.guardTimeoutMs,
     },
   });
-  // Console log.
+  // Console: the input guardrails result, one line.
+  const n = (v: number | null | undefined) => (v === null || v === undefined ? "–" : v > 0 && v < 0.01 ? v.toFixed(3) : String(Math.round(v * 100) / 100));
+  const sc = d.scores;
+  store?.timing?.add("🧭", "decisions", decR.ms);
+  store?.timing?.add("🕵️", "pg", pgR.ms);
   console.log(
-    `[chef:guard] chat=${state.chatId} action=${d.action} reason=${d.reason} model=${d.model} hardened=${d.hardened} ` +
-      `signals=${JSON.stringify(d.signals)} scores=${JSON.stringify(d.scores)} refused=${JSON.stringify(d.refused)} ` +
-      `decisions=${decisions ? `${decisions.ms}ms` : `failed(${errText((dec as PromiseRejectedResult).reason)})`} ` +
-      `promptGuard=${promptGuard !== null ? promptGuard.toFixed(3) : `failed(${errText((pg as PromiseRejectedResult).reason)})`} ` +
-      `ms=${Date.now() - started}`,
+    `🛡️ ${state.chatId.slice(0, 8)} ${d.action === "block" ? `⛔ BLOCK ${d.reason}` : `✅ ALLOW → ${d.model}${d.hardened ? " 🔒" : ""} (${d.reason})`}` +
+      ` │ jailbreak ${n(sc?.jailbreak)} · hijack ${n(sc?.hijack)} · topic ${n(sc?.onTopic)} · sensitive ${n(sc?.sensitive)}` +
+      ` │ chat ${n(sc?.chitchat)} · tools ${n(sc?.needsTools)} · pg ${n(sc?.promptGuard)}` +
+      ` │ 🧭 ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`} 🕵️ ${pgR.ok ? `${pgR.ms}ms` : `✗ ${pgR.error}`}` +
+      (d.refused?.length ? ` │ ❔ refused ${d.refused.join(",")}` : ""),
   );
 
   return {

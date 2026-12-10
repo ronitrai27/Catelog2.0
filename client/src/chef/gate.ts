@@ -50,10 +50,7 @@ function getLimiter(): Ratelimit | null {
  */
 export async function chefRateLimit(userId: string): Promise<Response | null> {
   const rl = getLimiter();
-  if (!rl) {
-    console.warn("[chef] rate limit disabled: Upstash env vars are not set");
-    return null;
-  }
+  if (!rl) return null; // rate limiting is off when the Upstash env vars are not set
   try {
     const r = await rl.limit(userId);
     if (r.success) return null;

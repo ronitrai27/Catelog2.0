@@ -47,19 +47,14 @@ export class ChatOutbox {
   }
 
   private async send(batch: OutMessage[]) {
-    const started = Date.now();
     const messages = batch.map((m) => ({ ...m, ord: this.ord++ }));
     for (let attempt = 1; attempt <= RETRIES; attempt++) {
       try {
-        const { stored } = await this.client.mutation(api.chat.appendBatch, {
+        await this.client.mutation(api.chat.appendBatch, {
           chatId: this.chatId,
           title: this.title,
           messages,
         });
-        console.log(
-          `[chef:outbox] chat=${this.chatId} saved to convex: ${stored}/${messages.length} message(s) ` +
-            `[${messages.map((m) => `${m.role}:${m.kind}`).join(", ")}] ms=${Date.now() - started}`,
-        );
         return;
       } catch (e) {
         console.error(`[chef:outbox] chat=${this.chatId} attempt ${attempt}/${RETRIES} failed:`, e instanceof Error ? e.message : e);

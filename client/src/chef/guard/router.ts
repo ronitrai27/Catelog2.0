@@ -157,14 +157,10 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
     return { action: "allow", model: "heavy", hardened: true, reason: "suspicious", scores, refused, signals: { ...signals, complexity: "complex" } };
   }
 
-  // ── routing: the instant model when it is chit-chat and needs no lookup or action. A refused routing answer
-  // only means the heavy model answers. A follow-up no longer forces the agent ("thank you" after an answer). ──
-  const instant =
-    chitchat !== null &&
-    chitchat >= THRESHOLDS.chitchatMin &&
-    needsTools !== null &&
-    needsTools < THRESHOLDS.yes &&
-    !signals.wantsRun;
+  // ── routing: the instant model when the message is chit-chat and the user is not asking to run something. The
+  // needs_tools score does not veto it: the model rates "hello" as 0.7 now and then, and chit-chat is already
+  // decided by the route question. A refused routing answer only means the heavy model answers. ──
+  const instant = chitchat !== null && chitchat >= THRESHOLDS.chitchatMin && !signals.wantsRun;
   return { action: "allow", model: instant ? "instant" : "heavy", hardened: false, reason: instant ? "chitchat" : "task", scores, refused, signals };
 }
 

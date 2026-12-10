@@ -45,11 +45,10 @@ export const instantNode: GraphNode<typeof ChefGraphState> = async (state) => {
   store?.signal?.addEventListener("abort", () => ac.abort(), { once: true });
   try {
     const reply = await getModel().invoke([...system, ...state.messages.slice(-HISTORY)], { signal: ac.signal });
-    console.log(`[chef:instant] chat=${state.chatId} model=${chefModelId("instant")} ms=${Date.now() - started}`);
+    store?.timing?.add("💬", "instant", Date.now() - started);
     return { draft: typeof reply.content === "string" ? reply.content : String(reply.text ?? "") };
   } catch (e) {
     if (ac.signal.aborted) {
-      console.log(`[chef:instant] chat=${state.chatId} stopped after ${Date.now() - started}ms (not chit-chat)`);
       return { draft: "" };
     }
     throw e;

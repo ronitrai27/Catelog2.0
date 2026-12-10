@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Scatter, ScatterChart, XAxis, YAxis, ZAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 
 export interface DailyPoint {
@@ -23,17 +23,14 @@ const RANGES = [7, 30, 45] as const;
 type Range = (typeof RANGES)[number];
 
 const GREEN = "oklch(0.84 0.24 128)";
-const GREEN_LINE = "oklch(0.7 0.22 130)";
 const RED = "oklch(0.68 0.21 25)";
-const BLUE = "oklch(0.65 0.19 255)";
+const PURPLE = "#7c3aed";
+const LILAC = "#c084fc";
+const YELLOW = "#facc15";
 
 const runsConfig = {
   successRuns: { label: "Success", color: GREEN },
   failedRuns: { label: "Failed", color: RED },
-} satisfies ChartConfig;
-
-const latencyConfig = {
-  avgMs: { label: "Avg latency", color: BLUE },
 } satisfies ChartConfig;
 
 const dayStr = (offsetFromToday: number) => new Date(Date.now() - offsetFromToday * 86_400_000).toISOString().slice(0, 10);
@@ -176,7 +173,7 @@ export function AgentActivityCharts({ daily, runs: runPoints }: { daily: DailyPo
   const dayAvgs = data
     .filter((d) => d.avgMs !== null)
     .map((d) => ({ x: d.x + 0.5, ms: d.avgMs as number, ok: d.failedRuns === 0, at: Date.parse(d.day), perRun: false }));
-  const points = runPoints
+  const points = runPoints && runPoints.length > 0
     ? runPoints
         .map((r) => ({ x: (r.at - windowStart) / 86_400_000, ms: r.ms, ok: r.ok, at: r.at, perRun: true }))
         .filter((p) => p.x >= 0 && p.x <= range)
@@ -186,8 +183,6 @@ export function AgentActivityCharts({ daily, runs: runPoints }: { daily: DailyPo
 
   const tickEvery = range === 7 ? 1 : range === 30 ? 6 : 8;
   const ticks = data.filter((d) => d.x % tickEvery === 0 || d.x === range - 1).map((d) => d.x);
-  const healthy = points.filter((p) => p.ok);
-  const hadFailures = points.filter((p) => !p.ok);
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -245,57 +240,57 @@ export function AgentActivityCharts({ daily, runs: runPoints }: { daily: DailyPo
         onRange={setRange}
         legend={
           <>
-            <LegendCard color={GREEN_LINE} label="Fastest run" value={fastest !== null ? fmtSec(fastest) : "—"} />
-            <LegendCard color={BLUE} label="Average" value={runs > 0 ? fmtSec(avgNow) : "—"} />
-            <LegendCard color={RED} label="Slowest run" value={slowest !== null ? fmtSec(slowest) : "—"} />
+            <LegendCard color={PURPLE} label="Fastest run" value={fastest !== null ? fmtSec(fastest) : "—"} />
+            <LegendCard color={LILAC} label="Average" value={runs > 0 ? fmtSec(avgNow) : "—"} />
+            <LegendCard color={YELLOW} label="Slowest run" value={slowest !== null ? fmtSec(slowest) : "—"} />
           </>
         }
       >
-        <ChartContainer config={latencyConfig} className="h-52 w-full">
-          <ScatterChart margin={{ left: -8, right: 12, top: 8 }}>
-            <CartesianGrid strokeDasharray="4 4" className="stroke-border" />
+        <ChartContainer config={{ avgMs: { label: "Avg latency", color: PURPLE } }} className="h-52 w-full">
+          <AreaChart data={data} margin={{ left: 18, right: 18, top: 16, bottom: 0 }}>
+            <defs>
+              <linearGradient id="lat-stroke" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={YELLOW} />
+                <stop offset="45%" stopColor={LILAC} />
+                <stop offset="100%" stopColor={PURPLE} />
+              </linearGradient>
+              <linearGradient id="lat-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={YELLOW} stopOpacity={0.22} />
+                <stop offset="45%" stopColor={LILAC} stopOpacity={0.12} />
+                <stop offset="100%" stopColor={PURPLE} stopOpacity={0} />
+              </linearGradient>
+            </defs>
             <XAxis
-              type="number"
-              dataKey="x"
-              domain={[0, range]}
-              ticks={ticks}
-              tickFormatter={(x: number) => data[Math.min(range - 1, Math.floor(x))]?.label ?? ""}
+              dataKey="label"
               tickLine={false}
               axisLine={false}
+              interval={tickEvery - 1}
               fontSize={11}
               tickMargin={8}
             />
-            <YAxis
-              type="number"
-              dataKey="ms"
-              tickFormatter={(v: number) => fmtSec(v)}
-              tickLine={false}
-              axisLine={false}
-              fontSize={11}
-              width={52}
-            />
-            <ZAxis type="number" dataKey="ms" range={[90, 90]} />
+            <YAxis hide domain={[(min: number) => Math.floor(min * 0.9), (max: number) => Math.ceil(max * 1.05)]} />
             <ChartTooltip
-              cursor={{ strokeDasharray: "3 3" }}
-              content={
-                <Tip
-                  render={(p) => (
-                    <>
-                      <p className="font-medium">
-                        {new Date(p.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                      </p>
-                      <p className="text-muted-foreground">
-                        {fmtSec(p.ms)}
-                        {p.perRun ? (p.ok ? " · succeeded" : " · failed") : " avg that day"}
-                      </p>
-                    </>
-                  )}
-                />
+              cursor={{ stroke: "var(--border)", strokeDasharray: "3 3" }}
+              content={({ active, payload }: any) =>
+                active && payload?.length && payload[0].payload.avgMs !== null ? (
+                  <div className="rounded-lg bg-neutral-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg dark:bg-white dark:text-neutral-900">
+                    {fmtSec(payload[0].payload.avgMs)}
+                    <span className="ml-1.5 font-normal opacity-60">{payload[0].payload.label}</span>
+                  </div>
+                ) : null
               }
             />
-            <Scatter data={healthy} fill={BLUE} fillOpacity={0.45} stroke={BLUE} strokeWidth={1.5} />
-            <Scatter data={hadFailures} fill={RED} fillOpacity={0.45} stroke={RED} strokeWidth={1.5} />
-          </ScatterChart>
+            <Area
+              type="monotone"
+              dataKey="avgMs"
+              stroke="url(#lat-stroke)"
+              strokeWidth={2.5}
+              fill="url(#lat-fill)"
+              connectNulls
+              dot={false}
+              activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--background)", fill: LILAC }}
+            />
+          </AreaChart>
         </ChartContainer>
       </Card>
     </div>

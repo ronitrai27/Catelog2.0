@@ -485,6 +485,28 @@ workerRoute("/worker/run-complete", async (ctx, { runId, output }) => {
   return json(result, result.ok ? 200 : result.reason === "not_found" ? 404 : 409);
 });
 
+// Pipeline steps, called by runPipelineWorkflow (ids only: inputs and outputs stay in Convex).
+//   POST /worker/pipeline-open-step   { pipelineRunId, index }          → started { runId } | busy | failed
+//   POST /worker/pipeline-close-step  { pipelineRunId, index }          → ok | failed
+//   POST /worker/pipeline-finish      { pipelineRunId, status, error? } → releases what is still held
+workerRoute("/worker/pipeline-open-step", async (ctx, { pipelineRunId, index }) =>
+  json(await ctx.runMutation(internal.pipelineRuns.openStep, { id: pipelineRunId, index: Number(index) })),
+);
+
+workerRoute("/worker/pipeline-close-step", async (ctx, { pipelineRunId, index }) =>
+  json(await ctx.runMutation(internal.pipelineRuns.closeStep, { id: pipelineRunId, index: Number(index) })),
+);
+
+workerRoute("/worker/pipeline-finish", async (ctx, { pipelineRunId, status, error }) =>
+  json(
+    await ctx.runMutation(internal.pipelineRuns.finish, {
+      id: pipelineRunId,
+      status,
+      ...(error ? { error: { code: String(error.code), message: String(error.message) } } : {}),
+    }),
+  ),
+);
+
 // ── Razorpay webhook (test mode) ─────────────────────────────────────────────
 // Safety net for top-ups: if the browser closes before verifyPayment runs, the
 // payment.captured / order.paid event still credits the wallet. Idempotent with verifyPayment.

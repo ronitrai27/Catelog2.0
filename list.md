@@ -245,3 +245,99 @@ A follow-up sent 3s after the previous answer → history intact (the race test)
 A typo query ("bagents").
 A hosting filter ("self hosted").
 Out-of-scope and chit-chat routing.
+
+
+
+======================================
+SUB-AGENT PLAN.
+
+Here's the plan. In short, I'd build this as a pipeline mode inside Chef, not as a separate subagent graph. Chef hands over to pipeline mode, which has its own prompt and six tools and edits the same saved pipeline the builder page uses. Every run starts with your click on the card.
+
+What the research says, and why it shapes the design
+Keep it simple. Anthropic's agent guide found that the most successful implementations weren't using complex frameworks or specialized libraries. Instead, they were building with simple, composable patterns. 
+anthropic
+A true subagent is the wrong fit here. In LangChain's subagent pattern, subagents return results to the main agent, not the user. Your repo's Deep Agents skill also warns that subagents are stateless and don't remember previous calls. Building a pipeline is a back-and-forth with the user ("which agent?", "what region?"), so a stateless one-shot subagent would keep forgetting the conversation. 
+docs.langchain.com
+A handoff is the right fit. LangChain's handoffs pattern changes behavior based on a state variable that persists across turns. Tools update that variable, and the system reads it to change either the configuration or the agent that handles the next message. The docs say to use single agent with middleware for most handoff use cases because it's simpler. They recommend it when the agent converses directly with the user across states, or for multi-stage conversational flows. That's exactly this feature, and Chef is already a createAgent with middleware. 
+docs.langchain.com
+Few tools that each do a whole job. Anthropic's tool-design post says to build fewer tools aimed at specific, high-impact workflows rather than thin wrappers around API endpoints, and to return human-readable fields like names and file types instead of low-level identifiers like UUIDs. It also asks for error messages [that] explain what to fix, including examples of correct input. 
+www.anthropic.com
+How it works
+heavy agent (createAgent)
+  state: mode = "chef" | "pipeline", pipelineId
+  middleware pipelineMode (wrapModelCall):
+      mode=chef      → Chef prompt + Chef tools + build_pipeline
+      mode=pipeline  → pipeline prompt + 6 pipeline_* tools + a short "current pipeline" note
+The hand-over: in normal mode, Chef gets one extra tool, build_pipeline(goal). It returns a Command that sets mode = "pipeline". From the next model call, the middleware swaps in the pipeline prompt and tools. pipeline_done switches back.
+One source of truth: the pipeline lives in the Convex pipelines table, the same document the builder page edits. The graph state keeps only pipelineId, and before each model call the middleware adds a 5–10 line summary (steps, filled and missing inputs, status). So the chat can't hold a stale copy, and "Open in builder" shows exactly what the chat built.
+The six tools in pipeline mode
+Tool	What it does	Spends credits?
+pipeline_find_agents({ steps: [{ role, query }] })	One search per step ("lead finder", "outreach"). Only hosted agents. Step 2 onward is ranked by how well each agent fits the previous step's output, using your existing compat(). Shows the picker cards, one section per step.	No
+pipeline_edit({ ops: [...] })	add, remove, move, replace or rename, several in one call. Creates the pipeline if none exists. Connects each new step to the previous output automatically, the same way the builder does. Returns: steps, what was connected, what's missing, the maximum cost.	No
+pipeline_set_inputs({ step, values })	Fills fields from what the user said ("dental clinics, India, 20 leads"). Checked against the agent's input schema; returns the fields still missing, or a clear error saying what to fix.	No
+pipeline_run()	Doesn't start anything. Puts the pipeline card in its ready state with a Run · up to X credits button, and the turn pauses. Your click starts it through the same startPipeline the builder page uses.	Only on your click
+pipeline_stop()	Cancels the running pipeline. Allowed directly, because stopping only saves money.	No
+pipeline_results({ detail: "concise" | "full" })	Each step's status, credits charged, and its output cut to a few hundred characters, so Chef can summarize.	No
+How it looks in the chat
+You: find leads for dental clinics in India, then add an outreach agent
+Chef: Building a 2-step pipeline: lead finding → outreach.
+      ┌ Step 1 · Lead finding ───────────────┐ ┌ Step 2 · Outreach ─────────┐
+      │ [Lead Scout ★4.8] [LeadFinder] [...]  │ │ [Outreach Pro] [...]        │   ← existing picker cards
+      └──────────────────────────────────────┘ └────────────────────────────┘
+You: use the top ones
+Chef: Done. Outreach gets the company names from Lead Scout automatically.
+      ┌ Pipeline: Dental leads → outreach ─────────────────────────┐
+      │ ① Lead Scout     target: dental clinics · region: India      │
+      │                  count: [ 20 ]                              │
+      │ ② Outreach Pro   company ← ① leads[].company                 │
+      │                  sender name: [ ______ ]  ⚠ needed           │
+      │ Up to 45 credits · wallet 300        [Open in builder] [Run] │
+      └────────────────────────────────────────────────────────────┘
+      What name should the outreach emails be signed with?
+You: Ronit from VRSA
+Chef: Filled. Ready: press Run.            → you click Run
+      card goes live: ① ✓ 12 credits  ② running…  [Stop]
+      (when it finishes) Chef: Done, 31 credits used. 10 leads; best fit Arc Foods (91). 10 emails drafted…
+The card is live. It reads pipelines.get and pipelineRuns.detail from Convex, so a refresh or a dropped connection doesn't lose anything.
+Empty fields: the user can type into the card or just answer Chef. Both write through pipeline_set_inputs.
+Run and Stop are buttons on the card, and Chef can also stop a run when asked.
+When a run ends: a note is posted to the chat (add chatId to pipeline_runs, the same way single runs announce their end), and Chef summarizes the results.
+Guardrails
+Chef never starts a paid run itself: only the Run button on the card does.
+At most 10 steps, and only agents that run on Catelog.
+The server checks every edit, the same way it does for runs started from the builder page.
+Every tool reply uses agent names and readable field names, never ids.
+If the user leaves pipeline mode halfway, the half-built pipeline stays saved and can be reopened from the builder.
+Build order (each step can ship on its own)
+Convex. Add pipelines.applyOps, pipelines.setInputs and pipelines.summary. They reuse compat(), missingInputs() and coerceManual(), which are already shared between server and builder. Add chatId to pipeline_runs plus the end-of-run note. The builder page can use the same functions later.
+Chef. Add the mode and pipelineId state, the pipelineMode middleware (prompt and tool swap plus the summary note), the build_pipeline hand-over and the six tools. Add each tool's timeouts and retries to TOOL_POLICY.
+Chat UI. Add a PipelineCard block to chef-blocks.tsx, built from the existing step card, credit badge and the start/stop code already used by the builder page. The picker reuses the existing agent picker with sections.
+Evals, about 12 cases added to your Chef evals:
+"build X then Y" → find, then edit.
+"remove step 2" → edit.
+"20 leads in India" → fills the right fields.
+"run it" → only shows the card, never starts.
+"stop" → stops the run.
+"what did it find?" → reads the results.
+
+I left out parallel steps, Chef choosing agents without asking, and editing a pipeline while it runs. Each adds complexity without helping the first version.
+
+
+======================================
+AGENT - PIEPLINE TEST
+
+1. Find 50 SaaS startups and use the best outreach agent to prepare personalized emails for them.
+
+2. Hey, let's combine the lead finder and email outreach agents. Find potential customers and prepare an outreach campaign.
+
+3. I need more clients for my web development agency. Find businesses that might need a new website and create personalized outreach messages.
+
+4. I run a digital marketing agency. Find 30 e-commerce businesses in the US, identify their marketing gaps using a research agent, score their potential as customers, and prepare personalized proposals for the top 10.
+
+5. Can we put the lead generation agent and cold email agent together? I want the entire process handled in one workflow.
+
+6. Search for recently funded startups, identify their founders, and prepare relevant partnership pitches.
+
+7. Develop an end-to-end B2B prospecting pipeline targeting early-stage SaaS companies.
+
+8. Combine the Web Research, Competitor Analysis, and Report Writing agents. Research the top 10 competitors in the AI SaaS industry and generate a comparison report.

@@ -1,9 +1,10 @@
 import { type BaseMessage, RemoveMessage } from "@langchain/core/messages";
 import { getRedis } from "@/lib/redis/client";
 import type { ChefGraph } from "../graph";
+import { CFG } from "../config";
 
 /**
- * Background context compaction. Every N turns (CHEF_COMPACT_EVERY, default 5) the older part of the thread is
+ * Background context compaction. Every N turns (CHEF_COMPACT_EVERY, default 10) the older part of the thread is
  * summarised by a Groq model (GROQ_MODEL, default openai/gpt-oss-120b) and replaced by that summary:
  *  - cut only at turn boundaries (a user message), so a tool call is never separated from its result
  *  - the last 2 turns stay verbatim
@@ -12,10 +13,9 @@ import type { ChefGraph } from "../graph";
  * It runs from the route's `after()`, so the user never waits for it.
  */
 
-const EVERY = Math.max(2, Number(process.env.CHEF_COMPACT_EVERY ?? 5));
+const EVERY = CFG.compactEvery;
 const KEEP_TURNS = 2;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const SUMMARIZE_TIMEOUT_MS = 45_000;
 const MAX_TRANSCRIPT = 60_000;
 const TOOL_RESULT_CHARS = 1_200;
 
@@ -82,7 +82,7 @@ export function maybeCompact(graph: ChefGraph, config: Config, chatId: string): 
   const existing = running.get(threadId);
   if (existing) return existing;
   const p = compact(graph, config, chatId)
-    .catch((e) => console.error(`[chef:compact] chat=${chatId} failed:`, e instanceof Error ? e.message : e))
+    .catch((e) => console.error(`🧹 ${chatId.slice(0, 8)} ❌ compaction failed:`, e instanceof Error ? e.message : e))
     .finally(() => running.delete(threadId));
   running.set(threadId, p);
   return p;
@@ -162,7 +162,7 @@ async function summarize(previous: string, transcript: string): Promise<{ text: 
         { role: "user", content: `PREVIOUS SUMMARY:\n${previous || "(none)"}\n\nTRANSCRIPT TO COMPACT:\n${transcript}` },
       ],
     }),
-    signal: AbortSignal.timeout(SUMMARIZE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(CFG.summarizeTimeoutMs),
   });
   if (!res.ok) throw new Error(`Groq HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
   const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
@@ -184,11 +184,11 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
   const turnCount = v.turnCount ?? 0;
   const since = turnCount - (v.compactedAtTurn ?? 0);
   if (since < EVERY) {
-    console.log(`[chef:compact] chat=${chatId} skipped: ${since}/${EVERY} turns since the last compaction`);
+    console.log(`🧹 ${chatId.slice(0, 8)} ⏭️ skip ${since}/${EVERY} turns`);
     return;
   }
   if (v.proposal || snap.tasks?.some((t) => (t.interrupts?.length ?? 0) > 0)) {
-    console.log(`[chef:compact] chat=${chatId} skipped: an approval is pending`);
+    console.log(`🧹 ${chatId.slice(0, 8)} ⏭️ skip (approval pending)`);
     return;
   }
 
@@ -209,10 +209,7 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
 
   const started = Date.now();
   const transcript = render(old);
-  console.log(
-    `[chef:compact] chat=${chatId} started summarizing context history: ${old.length} messages from ${starts.length - KEEP_TURNS} turns ` +
-      `(${transcript.length} chars), keeping the last ${KEEP_TURNS} turns verbatim`,
-  );
+  console.log(`🧹 ${chatId.slice(0, 8)} ▶️ start │ ${old.length} msgs · ${starts.length - KEEP_TURNS} turns · ${transcript.length} chars │ keep last ${KEEP_TURNS}`);
   summarizing.add(config.configurable.thread_id);
   // visible to every instance (the UI chip may be asked for on another one)
   await redis?.set(marker, "1", { ex: 90 }).catch(() => {});
@@ -222,7 +219,7 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
     // the chat moved on while we were summarising: writing now would fork the thread, so drop it (the next turn retries)
     const head = await graph.getState(config);
     if (head.config?.configurable?.checkpoint_id !== snap.config?.configurable?.checkpoint_id) {
-      console.log(`[chef:compact] chat=${chatId} dropped after ${Date.now() - started}ms: a new turn started meanwhile`);
+      console.log(`🧹 ${chatId.slice(0, 8)} ↩️ dropped after ${Date.now() - started}ms (new turn started)`);
       return;
     }
 
@@ -236,9 +233,7 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
       "hitl",
     );
     console.log(
-      `[chef:compact] chat=${chatId} ended summarization in ${Date.now() - started}ms: ` +
-        `${result.points} important points, summary ${result.text.length} chars, removed ${old.length} messages ` +
-        `(${transcript.length} → ${result.text.length} chars)`,
+      `🧹 ${chatId.slice(0, 8)} ✅ done ${Date.now() - started}ms │ ${result.points} points · removed ${old.length} msgs · ${transcript.length} → ${result.text.length} chars`,
     );
   } finally {
     summarizing.delete(config.configurable.thread_id);

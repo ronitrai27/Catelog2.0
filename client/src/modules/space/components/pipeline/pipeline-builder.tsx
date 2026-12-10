@@ -1,20 +1,31 @@
 "use client";
 
 import { cn } from "cn";
-import { Bot, ChefHat, Columns3, History, Play, Rows3, ScanSearch, ShieldCheck, Shuffle } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { Bot, ChefHat, Columns3, FilePlus2, FolderOpen, History, Play, Rows3, Save, ScanSearch, Square } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { Compat, FlatField } from "../../../../../convex/lib/pipelineIO";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { api } from "../../../../../convex/_generated/api";
+import { flattenSchema, type Compat, type FlatField, type Mapping } from "../../../../../convex/lib/pipelineIO";
 import { AgentPicker, creditsFor } from "./agent-picker";
 import { CreditBadge } from "./credit-badge";
 import { HistoryPanel } from "./history-panel";
 import { PipelineCanvas, type CanvasHandle } from "./pipeline-canvas";
 import { PipelineFlow, type Layout } from "./pipeline-flow";
 import { upstreamFields, type AgentCard, type Step } from "./types";
-import { useRunPipeline } from "./use-run-pipeline";
+import { toSaved, usePipelineRun } from "./use-run-pipeline";
 
 /** Read once by the Chef input on the Space home, which then clears it. */
 export const CHEF_PREFILL_KEY = "catelog:chef-prefill";
@@ -31,11 +42,82 @@ export function PipelineBuilder() {
   const canvas = useRef<CanvasHandle | null>(null);
 
   const patch = useCallback((id: string, p: Partial<Step>) => setSteps((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s))), []);
-  const onStarted = useCallback((id: string) => {
+  const onAttach = useCallback((id: string) => {
     setSelectedRun(id);
     setPanelOpen(true);
   }, []);
-  const { run, running } = useRunPipeline(steps, patch, name, onStarted);
+
+  // ─── Saved pipeline: ?p=<id> in the URL, so a refresh reloads it and re-attaches to its run ───
+  const [pipelineId, setPipelineId] = useState<string | null>(null);
+  const [toLoad, setToLoad] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("p");
+    if (id) setToLoad(id);
+  }, []);
+  const loaded = useQuery(api.pipelines.get, toLoad ? { id: toLoad as never } : "skip");
+  useEffect(() => {
+    if (!toLoad || loaded === undefined) return;
+    setToLoad(null);
+    if (!loaded) return void toast.error("That pipeline was not found.");
+    const next: Step[] = [];
+    for (const s of loaded.steps) {
+      if (!s.agent) {
+        toast.error("A step's agent was removed from the marketplace, so that step was dropped.");
+        continue;
+      }
+      next.push({
+        id: s.stepId,
+        agent: s.agent,
+        inputs: flattenSchema(s.agent.inputSchemaJson, "in"),
+        outputs: flattenSchema(s.agent.outputSchemaJson, "out"),
+        mappings: JSON.parse(s.mappingsJson) as Mapping[],
+        manual: JSON.parse(s.manualJson) as Record<string, string>,
+        status: "idle",
+      });
+    }
+    setSteps(next);
+    setName(loaded.name);
+    setPipelineId(loaded.id);
+    setCounter(Math.max(0, ...next.map((s) => Number(s.id.replace(/\D/g, "")) || 0)) + 1);
+    refit();
+  }, [toLoad, loaded]);
+
+  const saveMutation = useMutation(api.pipelines.save);
+  const save = useCallback(async (): Promise<string | null> => {
+    if (steps.length === 0) return null;
+    const id = await saveMutation({ id: (pipelineId ?? undefined) as never, name, steps: steps.map(toSaved) });
+    if (id !== pipelineId) {
+      setPipelineId(id);
+      window.history.replaceState(null, "", `?p=${id}`);
+    }
+    return id;
+  }, [steps, pipelineId, name, saveMutation]);
+
+  const saveNow = async () => {
+    try {
+      await save();
+      toast.success("Pipeline saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the pipeline.");
+    }
+  };
+
+  const openPipeline = (id: string | null) => {
+    detach();
+    setSelectedRun(null);
+    if (!id) {
+      setSteps([]);
+      setName("Untitled pipeline");
+      setPipelineId(null);
+      setCounter(1);
+      window.history.replaceState(null, "", window.location.pathname);
+      return;
+    }
+    window.history.replaceState(null, "", `?p=${id}`);
+    setToLoad(id);
+  };
+
+  const { run, cancel, detach, running, starting } = usePipelineRun({ steps, setSteps, name, pipelineId, save, onAttach });
 
   const upstream = useMemo(() => upstreamFields(steps, steps.length), [steps]);
   const estimate = steps.reduce((sum, s) => sum + (creditsFor(s.agent.minMicros) ?? 0), 0);
@@ -90,9 +172,15 @@ export function PipelineBuilder() {
             <Button size="sm" onClick={buildWithChef}>
               <ChefHat className="size-3.5" /> Build with Chef
             </Button>
-            <Button size="sm" disabled={steps.length === 0 || running} onClick={run}>
-              {running ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />} Run
-            </Button>
+            {running && !starting ? (
+              <Button size="sm" variant="outline" onClick={cancel}>
+                <Square className="size-3.5" /> Stop
+              </Button>
+            ) : (
+              <Button size="sm" disabled={steps.length === 0 || starting} onClick={run}>
+                {starting ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />} Run
+              </Button>
+            )}
           </div>
         </div>
 
@@ -115,7 +203,7 @@ export function PipelineBuilder() {
             </PipelineCanvas>
 
             <Formatter layout={layout} onLayout={setLayoutAndFit} onFit={() => canvas.current?.fit()} />
-            <StepDock onAgent={() => setPickerOpen(true)} disabled={running} />
+            <StepDock onAgent={() => setPickerOpen(true)} onSave={saveNow} onOpen={openPipeline} canSave={steps.length > 0} disabled={running} />
             <AgentPicker open={pickerOpen} onOpenChange={setPickerOpen} upstream={upstream} excludeIds={steps.map((s) => s.agent.id)} onPick={add} />
           </div>
 
@@ -159,44 +247,75 @@ function Formatter({ layout, onLayout, onFit }: { layout: Layout; onLayout: (l: 
   );
 }
 
-const DOCK_ITEMS = [
-  { label: "Agent", icon: Bot, hint: "Add a cloud agent" },
-  { label: "Mapper", icon: Shuffle, hint: "Reshape output to fit the next input" },
-  { label: "Approval", icon: ShieldCheck, hint: "Pause for your review" },
-];
+const DOCK_BUTTON = "flex w-24 flex-col items-center gap-1 rounded-xl px-3 py-2 text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-neutral-400 disabled:hover:bg-transparent";
 
-/** Bottom-center step picker. Agent works; Mapper and Approval are still to come. */
-function StepDock({ onAgent, disabled }: { onAgent: () => void; disabled: boolean }) {
+/** Bottom-center dock: add an agent, save this pipeline, open a saved one. */
+function StepDock({
+  onAgent,
+  onSave,
+  onOpen,
+  canSave,
+  disabled,
+}: {
+  onAgent: () => void;
+  onSave: () => void;
+  onOpen: (id: string | null) => void;
+  canSave: boolean;
+  disabled: boolean;
+}) {
+  const saved = useQuery(api.pipelines.list);
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center">
-      <div className="pointer-events-auto flex rounded-2xl border border-border bg-white/95 p-1.5 shadow-md backdrop-blur dark:bg-neutral-900/95">
-        {DOCK_ITEMS.map((item, i) => {
-          const live = item.label === "Agent";
-          return (
-            <Tooltip key={item.label}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    disabled={!live || disabled}
-                    onClick={live ? onAgent : undefined}
-                    aria-label={item.label}
-                    className={cn(
-                      "flex w-24 flex-col items-center gap-1 rounded-xl px-3 py-2",
-                      live && !disabled ? "cursor-pointer text-foreground hover:bg-muted" : "cursor-not-allowed text-neutral-500 dark:text-neutral-400",
-                      i > 0 && "border-l border-border rounded-l-none",
-                    )}
-                  />
-                }
-              >
-                <item.icon className="size-[18px]" />
-                <span className="text-xs font-medium">{item.label}</span>
-              </TooltipTrigger>
-              <TooltipContent>{live ? item.hint : `${item.hint} · coming soon`}</TooltipContent>
-            </Tooltip>
-          );
-        })}
+      <div className="pointer-events-auto flex divide-x divide-border rounded-2xl border border-border bg-white/95 p-1.5 shadow-md backdrop-blur dark:bg-neutral-900/95">
+        <DockButton label="Agent" hint="Add an agent step" icon={Bot} disabled={disabled} onClick={onAgent} />
+        <DockButton label="Save" hint="Save this pipeline" icon={Save} disabled={disabled || !canSave} onClick={onSave} />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={
+              <button type="button" aria-label="Pipelines" className={DOCK_BUTTON}>
+                <FolderOpen className="size-[18px]" />
+                <span className="text-xs font-medium">Pipelines</span>
+              </button>
+            }
+          />
+          <DropdownMenuContent side="top" align="center" className="w-64 p-1.5">
+            <DropdownMenuItem onClick={() => onOpen(null)} className="flex cursor-pointer items-center gap-2 text-xs">
+              <FilePlus2 className="size-3.5" /> New pipeline
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] text-muted-foreground">Saved</DropdownMenuLabel>
+            {saved === undefined ? (
+              <div className="flex justify-center py-3">
+                <Spinner className="size-4" />
+              </div>
+            ) : saved.length === 0 ? (
+              <p className="px-2 py-2 text-xs text-muted-foreground">No saved pipelines yet.</p>
+            ) : (
+              saved.map((p) => (
+                <DropdownMenuItem key={p.id} onClick={() => onOpen(p.id)} className="flex cursor-pointer items-center gap-2 text-xs">
+                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                  <span className="text-muted-foreground">
+                    {p.stepCount} {p.stepCount === 1 ? "step" : "steps"}
+                  </span>
+                </DropdownMenuItem>
+              ))
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
+  );
+}
+
+function DockButton({ label, hint, icon: Icon, disabled, onClick }: { label: string; hint: string; icon: typeof Bot; disabled: boolean; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<button type="button" aria-label={label} disabled={disabled} onClick={onClick} className={DOCK_BUTTON} />}>
+        <Icon className="size-[18px]" />
+        <span className="text-xs font-medium">{label}</span>
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
   );
 }

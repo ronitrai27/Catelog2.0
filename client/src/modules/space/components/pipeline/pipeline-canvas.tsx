@@ -356,12 +356,12 @@ function RailButton({
 
 /** Empty pipeline shell shown in the world: an input slot and the end "+" slot. */
 export function Connector({ short, horizontal }: { short?: boolean; horizontal?: boolean }) {
-  const dot = "size-1.5 rounded-full bg-neutral-400 dark:bg-neutral-600";
+  const dot = "size-1.5 rounded-full bg-neutral-900 dark:bg-neutral-100";
   if (horizontal) {
     return (
       <div className={cn("flex items-center self-start", short ? "px-1" : "px-1.5")} style={{ marginTop: 28 }}>
         <span className={dot} />
-        <span className={cn("h-px bg-neutral-300 dark:bg-neutral-700", short ? "w-5" : "w-8")} />
+        <span className={cn("border-t-2 border-dashed border-neutral-900 dark:border-neutral-100", short ? "w-5" : "w-8")} />
         <span className={dot} />
       </div>
     );
@@ -369,7 +369,7 @@ export function Connector({ short, horizontal }: { short?: boolean; horizontal?:
   return (
     <div className={cn("flex flex-col items-center", short ? "py-1" : "py-1.5")}>
       <span className={dot} />
-      <span className={cn("w-px bg-neutral-300 dark:bg-neutral-700", short ? "h-5" : "h-8")} />
+      <span className={cn("border-l-2 border-dashed border-neutral-900 dark:border-neutral-100", short ? "h-5" : "h-8")} />
       <span className={dot} />
     </div>
   );

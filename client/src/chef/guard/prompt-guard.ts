@@ -2,6 +2,8 @@
  * Meta Llama Prompt Guard 2 (86M, multilingual) on Groq: a classifier built only to spot prompt injection and jailbreaks.
  * Its context is 512 tokens, so longer messages are split into segments scanned in parallel; the highest score wins.
  */
+import { CFG } from "../config";
+
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 /** About 400 tokens per segment, safely under the 512-token window. */
 const SEGMENT_CHARS = 1500;
@@ -26,7 +28,7 @@ function segments(text: string): string[] {
 }
 
 /** 0..1 attack likelihood (max over segments). Throws PromptGuardError on failure or timeout. */
-export async function promptGuardScore(text: string, { timeoutMs = 3000 }: { timeoutMs?: number } = {}): Promise<number> {
+export async function promptGuardScore(text: string, { timeoutMs = CFG.guardTimeoutMs }: { timeoutMs?: number } = {}): Promise<number> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new PromptGuardError("GROQ_API_KEY not set");
   const model = process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m";

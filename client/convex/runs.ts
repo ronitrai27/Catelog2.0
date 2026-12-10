@@ -31,7 +31,7 @@ const EVENTS_SHOWN = 500;
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 const ALWAYS_KEPT = new Set(["task.completed", "task.failed", "schema.check", "run.note"]);
 
-type Rejection = { ok: false; status: number; code: string; message: string; retryAfterSec?: number };
+export type Rejection = { ok: false; status: number; code: string; message: string; retryAfterSec?: number };
 
 /**
  * Fixed one-minute window counter, shared with API-key limiting (same table, namespaced id).
@@ -58,12 +58,12 @@ async function bumpWindow(ctx: MutationCtx, id: string, limit: number): Promise<
   return null;
 }
 
-function timeoutFor(agent: Doc<"agents">): number {
+export function timeoutFor(agent: Doc<"agents">): number {
   return Math.min(agent.capabilities?.max_timeout_seconds ?? DEFAULT_TIMEOUT_S, MAX_TIMEOUT_S);
 }
 
 /** The limits a creator set in their SDK (`limits.rateLimit`, `limits.maxConcurrent`), enforced at the gateway. */
-async function checkAgentLimits(ctx: MutationCtx, agent: Doc<"agents">, timeoutSeconds: number): Promise<Rejection | null> {
+export async function checkAgentLimits(ctx: MutationCtx, agent: Doc<"agents">, timeoutSeconds: number): Promise<Rejection | null> {
   const caps = agent.capabilities;
   if (caps?.rate_limit_per_min) {
     const wait = await bumpWindow(ctx, `agent:${agent._id}`, caps.rate_limit_per_min);
@@ -89,7 +89,7 @@ async function checkAgentLimits(ctx: MutationCtx, agent: Doc<"agents">, timeoutS
   return null;
 }
 
-async function latestPlan(ctx: QueryCtx | MutationCtx, agentId: Id<"agents">): Promise<PlanMicros | null> {
+export async function latestPlan(ctx: QueryCtx | MutationCtx, agentId: Id<"agents">): Promise<PlanMicros | null> {
   const row = await ctx.db
     .query("agent_pricing")
     .withIndex("by_agent_created", (q) => q.eq("agentId", agentId))
@@ -142,7 +142,7 @@ async function releaseHold(ctx: MutationCtx, run: Doc<"runs">) {
 }
 
 /** Name and avatar of a caller, snapshotted onto the run when it is created. */
-async function callerOf(ctx: MutationCtx, userId: string): Promise<{ callerName?: string; callerAvatar?: string }> {
+export async function callerOf(ctx: MutationCtx, userId: string): Promise<{ callerName?: string; callerAvatar?: string }> {
   try {
     const user = await (ctx as any).runQuery(components.betterAuth.adapter.findOne, {
       model: "user",
@@ -844,7 +844,7 @@ export const myForAgent = query({
       .order("desc")
       .take(100);
     return rows
-      .filter((r) => r.agentId === agent._id && r.status !== "awaiting_input")
+      .filter((r) => r.agentId === agent._id && r.status !== "awaiting_input" && !r.pipelineRunId)
       .slice(0, 50)
       .map((r) => ({
         id: r._id as string,
@@ -870,6 +870,8 @@ export const myRecent = query({
       .query("runs")
       .withIndex("by_user_created", (q) => q.eq("userId", identity.subject).gte("createdAt", since))
       .order("desc")
+      // Pipeline steps are traced in the pipeline panel, not in the run sheet
+      .filter((q) => q.eq(q.field("pipelineRunId"), undefined))
       .take(15);
     const out = [];
     for (const r of rows) {
@@ -909,11 +911,14 @@ export const myAll = query({
       .withIndex("by_user_created", (q) => q.eq("userId", identity.subject))
       .order("desc")
       .filter((q) =>
-        filter === "all"
-          ? q.neq(q.field("status"), "awaiting_input")
-          : filter === "active"
-            ? q.or(q.eq(q.field("status"), "queued"), q.eq(q.field("status"), "running"))
-            : q.eq(q.field("status"), filter),
+        q.and(
+          q.eq(q.field("pipelineRunId"), undefined),
+          filter === "all"
+            ? q.neq(q.field("status"), "awaiting_input")
+            : filter === "active"
+              ? q.or(q.eq(q.field("status"), "queued"), q.eq(q.field("status"), "running"))
+              : q.eq(q.field("status"), filter),
+        ),
       )
       .paginate(paginationOpts);
     const agents = new Map<string, Doc<"agents"> | null>();

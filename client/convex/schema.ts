@@ -477,6 +477,8 @@ export default defineSchema({
     durationMs: v.optional(v.number()),
     /** Set when the chef started this run: its end is announced in that chat. */
     chatId: v.optional(v.string()),
+    /** Set when this run is one step of a pipeline. Such runs are shown in the pipeline's trace, not under Runs. */
+    pipelineRunId: v.optional(v.id("pipeline_runs")),
   })
     .index("by_agent_status", ["agentId", "status"])
     .index("by_user_created", ["userId", "createdAt"])
@@ -771,7 +773,10 @@ export default defineSchema({
   pipeline_runs: defineTable({
     userId: v.string(),
     name: v.string(),
-    status: v.union(v.literal("running"), v.literal("succeeded"), v.literal("failed")),
+    /** The saved pipeline this run came from, if it was saved. */
+    pipelineId: v.optional(v.id("pipelines")),
+    status: v.union(v.literal("queued"), v.literal("running"), v.literal("succeeded"), v.literal("failed"), v.literal("cancelled")),
+    /** Frozen at admission: editing the pipeline later never changes a run. */
     steps: v.array(
       v.object({
         stepId: v.string(),
@@ -781,11 +786,51 @@ export default defineSchema({
         runId: v.optional(v.id("runs")),
         status: v.string(), // pending | running | succeeded | failed | skipped
         error: v.optional(v.string()),
+        /** Mapping[] and typed manual values, as JSON. */
+        mappingsJson: v.optional(v.string()),
+        manualJson: v.optional(v.string()),
+        /** This step's share of the chain hold, moved onto its run when the step starts. */
+        holdCredits: v.optional(v.number()),
+        timeoutSeconds: v.optional(v.number()),
+      }),
+    ),
+    /** Escrow still held for steps that have not started. Counts against the wallet while holdStatus is "held". */
+    holdCredits: v.optional(v.number()),
+    holdStatus: v.optional(v.union(v.literal("held"), v.literal("released"))),
+    workflowId: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    /** Past this the reaper closes the run and releases the hold (the workflow normally finishes long before). */
+    deadlineAt: v.optional(v.number()),
+    error: v.optional(v.object({ code: v.string(), message: v.string() })),
+    createdAt: v.number(),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_user_created", ["userId", "createdAt"])
+    .index("by_user_hold", ["userId", "holdStatus"])
+    .index("by_user_idem", ["userId", "idempotencyKey"])
+    .index("by_pipeline_created", ["pipelineId", "createdAt"])
+    .index("by_status_deadline", ["status", "deadlineAt"]),
+
+  // ─── Saved pipelines ────────────────────────────────────────────────
+  // The definition the builder edits. Runs copy it into pipeline_runs.steps, so a run never changes under an edit.
+  pipelines: defineTable({
+    userId: v.string(),
+    name: v.string(),
+    steps: v.array(
+      v.object({
+        stepId: v.string(),
+        agentId: v.id("agents"),
+        agentSlug: v.string(),
+        /** Mapping[] as JSON. */
+        mappingsJson: v.string(),
+        /** What the user typed, by input path (form strings), as JSON. */
+        manualJson: v.string(),
       }),
     ),
     createdAt: v.number(),
-    finishedAt: v.optional(v.number()),
-  }).index("by_user_created", ["userId", "createdAt"]),
+    updatedAt: v.number(),
+  }).index("by_user_updated", ["userId", "updatedAt"]),
 
   // ─── Rate Limit Sliding Window ──────────────────────────────────────
   // One document per (keyId, windowMinute). TTL-cleaned by a scheduled job.

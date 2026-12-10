@@ -6,6 +6,7 @@ import pg from "pg";
 import { ChefGraphState } from "./state";
 import { finalizeNode, guardNode } from "./guard/node";
 import { instantNode } from "./instant/node";
+import { CFG } from "./config";
 import { getChefAgent } from "./heavy/agent";
 import { hitlNode } from "./hitl/node";
 
@@ -43,7 +44,7 @@ export type ChefGraphInfo = {
 };
 
 /** How long Postgres gets to answer at boot. */
-const PG_CONNECT_TIMEOUT_MS = 6_000;
+const PG_CONNECT_TIMEOUT_MS = CFG.pgConnectTimeoutMs;
 const isProd = () => process.env.NODE_ENV === "production";
 /** Memory checkpoints lose paused approvals and thread memory on restart: only allowed outside production unless forced. */
 const memoryAllowed = () => !isProd() || process.env.CHEF_ALLOW_MEMORY === "1";
@@ -69,8 +70,8 @@ class ResilientSaver extends BaseCheckpointSaver {
         return await onPrimary();
       } catch (e) {
         if (!isConnectionError(e)) throw e;
-        this.downUntil = Date.now() + 20_000;
-        console.error(`[chef] checkpointer ${what}: Postgres unreachable, using memory for 20s (${e instanceof Error ? e.message : e})`);
+        this.downUntil = Date.now() + CFG.pgRetryAfterMs;
+        console.error(`[chef] checkpointer ${what}: Postgres unreachable, using memory for ${Math.round(CFG.pgRetryAfterMs / 1000)}s (${e instanceof Error ? e.message : e})`);
       }
     }
     return onMemory();
@@ -120,8 +121,8 @@ async function openSaver(): Promise<Saver> {
       connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS,
       keepAlive: true, // Neon and NATs drop silent idle sockets; probes notice it before a checkpoint write does
       keepAliveInitialDelayMillis: 10_000,
-      query_timeout: 20_000, // a stuck statement is cancelled instead of holding a connection for ever
-      statement_timeout: 20_000,
+      query_timeout: CFG.pgQueryTimeoutMs, // a stuck statement is cancelled instead of holding a connection for ever
+      statement_timeout: CFG.pgQueryTimeoutMs,
     });
     // an idle connection that dies emits "error" on the pool; without a listener Node treats it as an uncaught exception
     pool.on("error", (e) => console.error("[chef] checkpointer idle connection error:", e.message));
@@ -177,7 +178,6 @@ async function build(): Promise<ChefGraphInfo> {
 
 export function getChefGraphInfo(): Promise<ChefGraphInfo> {
   if (!isProd() && g.__chefGraphModule !== MODULE) {
-    if (g.__chefGraphModule) console.log("[chef] code changed: recompiling the graph (same checkpointer)");
     g.__chefGraph = undefined;
     g.__chefGraphModule = MODULE;
   }

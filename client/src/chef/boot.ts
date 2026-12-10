@@ -3,6 +3,7 @@ import { api } from "../../convex/_generated/api";
 import { getRedis } from "@/lib/redis/client";
 import { getChefGraphInfo } from "./graph";
 import { decisionsKey } from "./guard/decisions";
+import { CFG } from "./config";
 
 type Check = { name: string; status: "ok" | "warn" | "fail"; detail: string; ms?: number };
 
@@ -23,7 +24,6 @@ const ICON = { ok: "✓", warn: "⚠", fail: "✗" } as const;
 
 async function run(): Promise<void> {
   const started = performance.now();
-  console.log("[chef:boot] compiling the chef graph and checking connections…");
 
   // 1. compile the graph once (opens and verifies the Postgres checkpointer pool)
   const graphCheck = await timed("graph", async () => {
@@ -41,7 +41,7 @@ async function run(): Promise<void> {
     timed("postgres pool", async () => {
       const info = await getChefGraphInfo().catch(() => null);
       if (!info?.pool) return { status: "warn", detail: "no Postgres pool (memory checkpoints)" };
-      await withTimeout(info.pool.query("select 1"), 5000);
+      await withTimeout(info.pool.query("select 1"), CFG.bootCheckTimeoutMs);
       return { detail: `checkpointer pool ok (${info.pool.totalCount} open)` };
     }),
     timed("search", async () => {
@@ -49,20 +49,20 @@ async function run(): Promise<void> {
       const { skipPostgresSearch } = await import("@/search/flags");
       if (skipPostgresSearch()) return { detail: "skipped: MAKE_SKIP_POSTGRES_SEARCH is on, agent search runs on Convex only" };
       const { ensureSearchSchema, searchPool } = await import("@/search/db");
-      await withTimeout(ensureSearchSchema(), 8000);
-      await withTimeout(Promise.all([1, 2, 3].map(() => searchPool().query("select 1"))), 5000);
+      await withTimeout(ensureSearchSchema(), CFG.bootCheckTimeoutMs);
+      await withTimeout(Promise.all([1, 2, 3].map(() => searchPool().query("select 1"))), CFG.bootCheckTimeoutMs);
       return { detail: "search index ready, 3 connections warm" };
     }),
     timed("redis", async () => {
       const redis = getRedis();
       if (!redis) return { status: "warn", detail: "not configured: rate limit off, compaction lock is in-process" };
-      await withTimeout(redis.ping(), 4000);
+      await withTimeout(redis.ping(), CFG.bootCheckTimeoutMs);
       return { detail: "ping ok" };
     }),
     timed("convex", async () => {
       const url = process.env.NEXT_PUBLIC_CONVEX_URL;
       if (!url) return { status: "fail", detail: "NEXT_PUBLIC_CONVEX_URL is not set" };
-      await withTimeout(new ConvexHttpClient(url).query(api.agents.listFeatured, {}), 6000);
+      await withTimeout(new ConvexHttpClient(url).query(api.agents.listFeatured, {}), CFG.bootCheckTimeoutMs);
       return { detail: "reachable" };
     }),
     timed("keys", async () => {
@@ -87,14 +87,15 @@ async function run(): Promise<void> {
   const checks = [graphCheck, ...others];
   for (const c of checks) {
     const line = `[chef:boot] ${ICON[c.status]} ${c.name.padEnd(13)} ${c.detail}${c.ms !== undefined ? ` (${c.ms}ms)` : ""}`;
-    (c.status === "fail" ? console.error : c.status === "warn" ? console.warn : console.log)(line);
+    if (c.status === "fail") console.error(line);
+    else if (c.status === "warn") console.warn(line);
   }
   const ok = checks.filter((c) => c.status === "ok").length;
   const warn = checks.filter((c) => c.status === "warn").length;
   const fail = checks.filter((c) => c.status === "fail").length;
   const total = Math.round(performance.now() - started);
   const summary = `[chef:boot] ${graphCheck.status === "fail" ? "✗ graph NOT compiled" : "graph compiled"} · all connections checked: ${ok} ok, ${warn} warning, ${fail} failed · ${total}ms`;
-  (fail ? console.error : console.log)(summary);
+  if (fail) console.error(summary);
 
   if (graphCheck.status === "fail" && process.env.NODE_ENV === "production") {
     // fail loudly: a chef without its checkpointer would silently drop approvals and memory

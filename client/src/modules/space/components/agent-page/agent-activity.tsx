@@ -13,16 +13,16 @@ const DOT_ROWS = 6;
 type Tone = "violet" | "emerald" | "rose" | "sky";
 const TONE: Record<Tone, string> = {
   violet: "bg-violet-400",
-  emerald: "bg-emerald-400",
-  rose: "bg-rose-400",
-  sky: "bg-sky-400",
+  emerald: "bg-violet-500",
+  rose: "bg-purple-400",
+  sky: "bg-indigo-400",
 };
 
 /** Last 14 days, one column of dots per day (quiet days keep a single faint base dot), height scaled to the busiest day. */
 function DotBars({ values, tone, label }: { values: number[]; tone: Tone; label: string }) {
   const max = Math.max(...values, 0);
   return (
-    <div role="img" aria-label={label} className="grid shrink-0 grid-flow-col gap-[3px]" style={{ gridTemplateRows: `repeat(${DOT_ROWS}, 5px)` }}>
+    <div role="img" aria-label={label} className="grid shrink-0 grid-flow-col gap-[2px]" style={{ gridTemplateRows: `repeat(${DOT_ROWS}, 4px)` }}>
       {values.flatMap((v, c) => {
         const h = max > 0 && v > 0 ? Math.max(1, Math.round((v / max) * DOT_ROWS)) : 0;
         return Array.from({ length: DOT_ROWS }, (_, r) => {
@@ -30,7 +30,7 @@ function DotBars({ values, tone, label }: { values: number[]; tone: Tone; label:
           return (
             <span
               key={`${c}-${r}`}
-              className={`size-[5px] rounded-full ${filled ? TONE[tone] : r === DOT_ROWS - 1 ? "bg-foreground/10" : "bg-transparent"}`}
+              className={`size-[4px] rounded-full ${filled ? TONE[tone] : r === DOT_ROWS - 1 ? "bg-foreground/10" : "bg-transparent"}`}
             />
           );
         });
@@ -53,13 +53,15 @@ function Stat({
   tone: Tone;
 }) {
   return (
-    <div className="flex items-end justify-between gap-3 p-4">
-      <div className="min-w-0">
-        <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">{value}</p>
-        <p className="mt-0.5 h-4 text-[11px] text-muted-foreground">{note}</p>
+    <div className="flex flex-col overflow-hidden rounded-xl bg-muted/60 ring-1 ring-border/60">
+      <div className="flex flex-1 items-end justify-between gap-3 rounded-xl bg-background p-4 shadow-2xs ring-1 ring-border/60">
+        <div className="min-w-0">
+          <p className="text-[11px] text-muted-foreground">{label}</p>
+          <p className="mt-1 whitespace-nowrap text-2xl font-semibold tracking-tight tabular-nums text-foreground">{value}</p>
+        </div>
+        {dots && <DotBars values={dots} tone={tone} label={`${label}, last ${DOT_DAYS} days`} />}
       </div>
-      {dots && <DotBars values={dots} tone={tone} label={`${label}, last ${DOT_DAYS} days`} />}
+      <p className="truncate px-4 py-2 text-[11px] text-muted-foreground">{note ?? "\u00a0"}</p>
     </div>
   );
 }
@@ -90,7 +92,7 @@ export function AgentActivity({ slug, initial }: { slug: string; initial: { stat
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 rounded-xl border border-border divide-x divide-y sm:divide-y-0 divide-border overflow-hidden">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Total runs" value={hasRuns ? stats.totalRuns.toLocaleString() : "0"} note="Runs per day" dots={series.runs} tone="violet" />
         <Stat
           label="Success"

@@ -437,6 +437,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
         <ChefBottomInput
           onSubmit={sendMessage}
           busy={chat.busy}
+          saving={chat.saving}
           onStop={chat.stop}
           prefill={prefill}
           lockedReason={

@@ -124,8 +124,8 @@ test("live case: 'thank you' right after an answer (fu=1.00, chat=1.00) goes to 
   assert.deepEqual([r.action, r.model], ["allow", "instant"]);
 });
 
-test("chit-chat that needs a lookup, or a run, goes to the heavy model", () => {
-  assert.equal(d({ chitchat: 0.9, needsTools: 0.8 }).model, "heavy");
+test("chit-chat stays on the instant model whatever needs_tools says; a run goes to the heavy model", () => {
+  assert.equal(d({ chitchat: 0.99, needsTools: 0.7 }).model, "instant");
   assert.equal(d({ chitchat: 0.9, needsTools: 0.1, wantsRun: 0.8 }).model, "heavy");
 });
 

@@ -10,6 +10,7 @@ import { HEAVY_SYSTEM_PROMPT } from "./prompt";
 import { CHEF_TOOLS, runTool, TOOL_POLICY, type ToolRun } from "../tools";
 import { chefRequest, toolSignal, type ChefRequest, type HeavyEvent } from "../tools/context";
 import { parseSelection } from "../tools/selection";
+import { CFG } from "../config";
 
 /**
  * The tool-using agent: a LangChain `createAgent` ReAct loop, added to the outer graph as the "heavy" subgraph,
@@ -312,7 +313,7 @@ const toolRuntime = createMiddleware({
     const id = call.id ?? `${name}-${Date.now()}`;
     const step = callSteps.get(id) ?? 0;
     const { plan: _plan, ...shown } = (call.args ?? {}) as Record<string, unknown>;
-    const policy = TOOL_POLICY[name] ?? { timeoutMs: 8000, retries: 1 };
+    const policy = TOOL_POLICY[name] ?? { timeoutMs: CFG.toolTimeoutMs, retries: CFG.toolRetries };
     const max = policy.retries + 1;
 
     let res: ToolRun | null = null;
@@ -344,11 +345,9 @@ const toolRuntime = createMiddleware({
         failure = e instanceof Error ? e.message : String(e);
         attempts.push({ attempt, ms: Date.now() - t, outcome: failure.slice(0, 160) });
       }
-      if (attempt < max) {
-        console.warn(`[chef:tool] ${name} attempt ${attempt}/${max} failed (${failure.slice(0, 160)}); retrying after a short wait`);
-        await backoff(attempt, store?.signal);
-      }
+      if (attempt < max) await backoff(attempt, store?.signal);
     }
+    store?.timing?.addTool(Date.now() - started);
 
     if (!res) {
       const text =
@@ -430,7 +429,6 @@ async function execute(name: string, args: unknown, id: string, step: number, st
     const spec = await store.speculative.catch(() => null);
     // only a successful speculative search is reused: a refused or failed one is run again on the model's own call
     if (spec?.ok && a.mode !== "name" && sameAsk(String(a.query ?? ""), store.lastUserText)) {
-      console.log(`[chef:agent] chat=${store.chatId} reused speculative search`);
       return { ok: spec.ok, text: spec.text, agents: spec };
     }
   }
@@ -448,6 +446,10 @@ const streamingModel = createMiddleware({
     const emit = (e: HeavyEvent) => store?.emit?.(e);
     const step = store ? store.turn.step++ : 0;
     const rid = `r${step}`;
+    const timing = store?.timing;
+    const tEnter = performance.now();
+    // 🚀 how long the agent subgraph took to reach its first model call after the guard had answered
+    if (step === 0) timing?.add("🚀", "start", timing.since("guard"), 5);
     const state = request.state as unknown as AgentStateValues;
 
     const prefix: BaseMessage[] = [new SystemMessage(HEAVY_SYSTEM_PROMPT)];
@@ -456,18 +458,16 @@ const streamingModel = createMiddleware({
     }
     const note = await turnNote(store, state.hardened, state.shownAgents);
     const input = [...prefix, ...window(request.messages), ...(note ? [new SystemMessage(note)] : [])];
+    // 📋 building the context (summary, run note from Convex, history window)
+    if (step === 0) timing?.add("📋", "ctx", performance.now() - tEnter, 5);
 
     // simple turns (one lookup) run on the instant model; anything bigger, or a turn that grew, on the heavy model
     const grew = (store?.turn.toolCalls ?? 0) >= 2 || step >= 2;
     let tier: "heavy" | "instant" =
       store?.signals?.complexity === "simple" && !state.hardened && !grew && !store?.turn.forceHeavy ? "instant" : "heavy";
     const escalated = !!store && store.turn.tier === "instant" && tier === "heavy";
-    if (escalated && store) {
-      console.log(`[chef:agent] chat=${store.chatId} escalating to the heavy model at step ${step}`);
-    }
     if (store) store.turn.tier = tier;
     if (step === 0 || escalated) emit({ t: "agent_model", model: chefModelId(tier), tier, complexity: store?.signals?.complexity ?? "complex", step });
-    if (step === 0) console.log(`[chef:agent] chat=${store?.chatId} model=${chefModelId(tier)} (${tier}, complexity=${store?.signals?.complexity ?? "?"})`);
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const useReasoning = !store?.turn.noReasoning;
@@ -481,6 +481,7 @@ const streamingModel = createMiddleware({
           planOut.end();
           thoughts.end();
           reasoningClosed = true;
+          timing?.add("🧠", "think", Date.now() - reasoningStarted);
           emit({ t: "reasoning_end", id: rid, durationMs: Date.now() - reasoningStarted });
         }
       };
@@ -489,8 +490,15 @@ const streamingModel = createMiddleware({
       let planSent = 0;
       try {
         const model = heavyModel(tier === "instant" ? !store?.turn.noReasoning : useReasoning, tier).bindTools(request.tools);
+        const tReq = performance.now();
         const stream = await model.stream(input, { signal: store?.signal });
+        let gotFirst = false;
         for await (const chunk of stream) {
+          // ⚡ model request sent → first chunk back (the provider's time to first token)
+          if (!gotFirst) {
+            gotFirst = true;
+            if (step === 0) timing?.add("⚡", "ttft", performance.now() - tReq);
+          }
           full = full ? full.concat(chunk) : chunk;
           const p = parts(chunk);
           if (p.reasoning) {

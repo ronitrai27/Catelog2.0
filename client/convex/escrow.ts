@@ -7,7 +7,13 @@ export async function escrowCredits(ctx: QueryCtx | MutationCtx, userId: string)
     .query("runs")
     .withIndex("by_user_hold", (q) => q.eq("userId", userId).eq("holdStatus", "held"))
     .collect();
-  return Math.round(held.reduce((sum, r) => sum + (r.holdCredits ?? 0), 0) * 100) / 100;
+  // Pipelines hold the not-yet-started steps on the pipeline row; a step's share moves onto its run when it starts
+  const pipelines = await ctx.db
+    .query("pipeline_runs")
+    .withIndex("by_user_hold", (q) => q.eq("userId", userId).eq("holdStatus", "held"))
+    .collect();
+  const total = held.reduce((sum, r) => sum + (r.holdCredits ?? 0), 0) + pipelines.reduce((sum, p) => sum + (p.holdCredits ?? 0), 0);
+  return Math.round(total * 100) / 100;
 }
 
 export async function getCredits(ctx: QueryCtx | MutationCtx, userId: string): Promise<number> {

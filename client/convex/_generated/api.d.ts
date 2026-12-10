@@ -31,6 +31,7 @@ import type * as mcpRuns from "../mcpRuns.js";
 import type * as n8nAgents from "../n8nAgents.js";
 import type * as pipeline from "../pipeline.js";
 import type * as pipelineRuns from "../pipelineRuns.js";
+import type * as pipelines from "../pipelines.js";
 import type * as razorpay from "../razorpay.js";
 import type * as revenue from "../revenue.js";
 import type * as reviews from "../reviews.js";
@@ -71,6 +72,7 @@ declare const fullApi: ApiFromModules<{
   n8nAgents: typeof n8nAgents;
   pipeline: typeof pipeline;
   pipelineRuns: typeof pipelineRuns;
+  pipelines: typeof pipelines;
   razorpay: typeof razorpay;
   revenue: typeof revenue;
   reviews: typeof reviews;

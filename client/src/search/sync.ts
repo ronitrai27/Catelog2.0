@@ -137,7 +137,6 @@ async function run(convex: ConvexHttpClient) {
     }
     if (gone.length || changed.length) {
       clearSearchCache();
-      console.log(`[search] reconciled: +${changed.length} updated, -${gone.length} removed, ${rows.length} live, ${Date.now() - started}ms`);
     }
     await client.query("commit");
   } catch (e) {

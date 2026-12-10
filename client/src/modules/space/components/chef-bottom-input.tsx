@@ -11,6 +11,7 @@ export function ChefBottomInput({
   onSubmit,
   lockedReason,
   busy = false,
+  saving = false,
   onStop,
   prefill,
 }: {
@@ -19,6 +20,8 @@ export function ChefBottomInput({
   lockedReason?: string;
   /** The chef is answering: the send button becomes Stop. */
   busy?: boolean;
+  /** The last answer is shown but still being saved: typing works, Send waits (so the next message cannot race it). */
+  saving?: boolean;
   /** Stop the answer midway. */
   onStop?: () => void;
   /** Text to put back in the input (after a rewind); `nonce` makes the same text apply twice. */
@@ -37,7 +40,7 @@ export function ChefBottomInput({
 
   const send = () => {
     const t = text.trim();
-    if (!t || lockedReason || busy) return;
+    if (!t || lockedReason || busy || saving) return;
     onSubmit(t);
     setText("");
   };
@@ -104,12 +107,12 @@ export function ChefBottomInput({
               </button>
             </Tip>
           ) : (
-            <Tip label="Send message">
+            <Tip label={saving ? "Saving your last answer…" : "Send message"}>
               <button
                 type="button"
                 aria-label="Send"
                 onClick={send}
-                disabled={!text.trim() || !!lockedReason}
+                disabled={!text.trim() || !!lockedReason || saving}
                 className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white transition-opacity hover:bg-violet-700 disabled:opacity-40"
               >
                 <ArrowUp className="size-4" />

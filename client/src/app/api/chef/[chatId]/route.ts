@@ -12,7 +12,9 @@ import { REFUSAL_TEXT, refusalFor, runClassifiers } from "@/chef/guard/node";
 import { regexGuard } from "@/chef/guard/regex";
 import { maybeCompact, waitForCompaction } from "@/chef/context/compact";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
-import { beginTurn, waitForPreviousTurn } from "@/chef/turns";
+import { CFG } from "@/chef/config";
+import { Timing } from "@/chef/timing";
+import { beginTurn, isTurnSaving } from "@/chef/turns";
 import { ChatOutbox, type OutMessage } from "@/chef/outbox";
 import { parseTestFault } from "@/chef/testing";
 import { flushTraces, traceMetadata, tracingCallbacks } from "@/chef/tracing";
@@ -44,13 +46,16 @@ const sseHeaders = {
   Connection: "keep-alive",
   "X-Accel-Buffering": "no",
 };
+/** The last turn of this chat is still saving its checkpoints: refused at once, the browser waits for /ready and resends. */
+const turnBusy = () =>
+  Response.json({ error: "Still saving your last answer.", code: "TURN_BUSY" }, { status: 409, headers: { "Retry-After": "1" } });
 const withTimeout = <T>(p: Promise<T>, ms: number, what: string) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms))]);
 const isDev = process.env.NODE_ENV !== "production";
 /** Saved trace size cap (a Convex document is limited to 1 MB). */
 const MAX_META = 400_000;
 
-/** One step of the turn's trace, with server-measured timing and what it returned. */
+/** One step of the turn's trace, with server-measured timing and what it returned (the answer step carries nothing). */
 /** Keys that name or describe the model; they go to the server console, never to the browser or the saved trace. */
 const PRIVATE_KEYS = new Set(["model", "tier", "modelKind", "modelErrors"]);
 function publicDetail(v: unknown): unknown {
@@ -118,6 +123,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   const t0 = performance.now();
   const ms = () => Math.round(performance.now() - t0);
   const { chatId } = await params;
+  const timing = new Timing(chatId);
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!z.string().uuid().safeParse(chatId).success || !parsed.success) {
     return Response.json({ error: "Bad request" }, { status: 400 });
@@ -133,10 +139,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   graphPromise.catch(() => {}); // a failure is reported below
   const gate = await chefAuth();
   const tAuth = ms();
+  timing.add("🔐", "auth", tAuth, 1);
   if (!gate.ok) return gate.response;
   const { token, userId, testing } = gate;
   const threadId = `${userId}:${chatId}`;
   const threadConfig = { configurable: { thread_id: threadId } };
+  if (isTurnSaving(threadId)) return turnBusy(); // early out: nothing below has run yet
   // what the graph runs with: the same thread, plus redacted LangSmith tracing and the chat id as the trace thread
   const runConfig = { ...threadConfig, callbacks: tracingCallbacks(), metadata: traceMetadata(chatId), tags: ["catelog-chef"] };
   // Everything before the stream opens runs side by side, each with a timeout, so the browser hears back fast.
@@ -146,26 +154,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   const tLimit0 = ms();
   const limitP = (isResume || isRewind
     ? Promise.resolve(null)
-    : withTimeout(chefRateLimit(userId), 1500, "rate limit").catch((e) => {
-        console.warn(`[chef] ${e instanceof Error ? e.message : e}: letting the request through`);
-        return null;
-      })
+    : withTimeout(chefRateLimit(userId), CFG.rateLimitTimeoutMs, "rate limit").catch(() => null) // slow or down: let the request through
   ).then((r) => ((tLimitMs = ms() - tLimit0), r));
-  // the thread is loaded while the limiter answers: first the previous turn of this chat must have finished saving
-  // (its response can end before its checkpoints are written), then a compaction still finishing gets a few seconds
+  // the thread is loaded while the limiter answers; a compaction still writing this thread gets a few seconds first
   const stateP = graphPromise.then(async (g) => {
     const t = ms();
-    const prev = await waitForPreviousTurn(threadId);
-    if (prev.waitedMs > 50 || prev.timedOut) {
-      console.log(`[chef:turn] chat=${chatId} waited ${prev.waitedMs}ms for the previous turn to finish saving${prev.timedOut ? " (gave up, going ahead)" : ""}`);
-    }
-    await waitForCompaction(threadId, 4000);
-    const snap = await g.getState(threadConfig); // no timeout: a slow database must not cost the user their answer
+    await timing.span("⏳", "compact-wait", () => waitForCompaction(threadId, CFG.compactWaitMs), 20);
+    const snap = await timing.span("🧵", "state", () => g.getState(threadConfig)); // no timeout: a slow database must not cost the user their answer
     tStateMs = ms() - t;
     return snap;
   });
   stateP.catch(() => {}); // reported below
   const limited = await limitP;
+  timing.add("🚦", "limit", tLimitMs, 5);
   if (limited) return limited;
 
   const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -182,7 +183,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
     const v = regexGuard(text);
     const regexMs = Math.round((performance.now() - tRegex) * 100) / 100;
     if (!v.ok) {
-      console.log(`[chef:guard:regex] chat=${chatId} blocked reason=${v.reason} ms=${ms()}`);
+      console.log(`🛡️ ${chatId.slice(0, 8)} ⛔ BLOCK regex:${v.reason} │ ${regexMs}ms`);
       const now = Date.now();
       const refusalId = crypto.randomUUID();
       const check: TraceStep = {
@@ -249,7 +250,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       let human = "";
       if (enteredAt === -1) {
         // the chef no longer has it (server restarted on in-memory checkpoints): still rewind the chat itself
-        console.warn(`[chef:rewind] chat=${chatId} message ${target} is not in the checkpoint history (${history.length} snapshots); rewinding the chat only`);
+        // the chef no longer has it: only the chat is rewound
       } else {
         const msg = has(history[enteredAt]);
         human = typeof msg?.content === "string" ? msg.content : "";
@@ -267,7 +268,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       }
       stage = "chat";
       if (!testing) await convex.mutation(api.chat.truncateFrom, { chatId, messageId: target });
-      console.log(`[chef:rewind] chat=${chatId} rewound to before message ${target} ms=${ms()}`);
       return Response.json({ ok: true, text: human });
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e);
@@ -328,7 +328,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
     preGuard.catch(() => {});
   }
   const tReady = ms();
-  console.log(`[chef:pre] chat=${chatId} auth=${tAuth}ms limit=${tLimitMs}ms state=${tStateMs}ms streamOpen@${tReady}ms`);
+  // Checked again right before the stream starts (nothing awaits between here and beginTurn below), so two requests
+  // that passed the early check cannot both start. Nothing has been saved for this request yet.
+  if (isTurnSaving(threadId)) return turnBusy();
 
   // 1. Save the user's message in the background. Nothing below waits for it.
   if (!isResume) outbox.push({ messageId, role: "user", kind: "text", text: rawText, createdAt: Date.now() });
@@ -348,8 +350,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
 
   const stream = new ReadableStream({
     async start(controller) {
-      // from here until the graph has fully finished, the next message of this chat waits (see chef/turns.ts)
-      beginTurn(threadId, turnDone);
+      beginTurn(threadId, turnDone); // until the graph has fully finished, this chat's next request gets 409 TURN_BUSY
       let closed = false;
       const send = (event: string, data: unknown) => {
         if (data && typeof data === "object") record(log, event, data as Record<string, unknown>);
@@ -368,13 +369,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       const tCheck = preGuard ? tGuardStart : ms();
       let tGuard = 0;
       let tFirstToken = 0;
+      let tAnswerAt = 0;
       let tStage = 0;
-      let agentModel = "";
-      let agentTier = "";
 
       const finalReply = (reply: string) => {
         if (!reply || replied) return;
         replied = true;
+        tAnswerAt = ms();
         const replyMs = ms();
         send("message", { id: replyId, role: "assistant", kind: "text", text: reply, durationMs: replyMs, createdAt: Date.now() });
         outbox.push({ messageId: replyId, role: "assistant", kind: "text", text: reply, durationMs: replyMs, createdAt: Date.now() });
@@ -389,19 +390,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         signal: req.signal,
         testFault: fault.fault,
         turn: { step: 0 },
+        timing,
         preGuard,
         // tools may warn the user while they wait (e.g. a slow database)
         notify: (event, data) => send(event, data),
         // the agent's live events: guard verdict, model, reasoning, tool queue, cards, answer tokens
         emit: (e: HeavyEvent) => {
           if (e.t === "guard") return onGuard(e);
-          if (e.t === "agent_model") {
-            agentModel = e.model;
-            agentTier = e.tier;
-            console.log(`[chef:model] chat=${chatId} agent model=${e.model} tier=${e.tier} step=${e.step}`);
-            send("trace", { id: "agent", label: "Agent", status: "running" });
-            return;
-          }
+          if (e.t === "agent_model") return; // the model name never goes to the browser; the UI shows reasoning and the tool queue
           if (e.t === "answer") return onAnswer(e.text);
           const { t, ...rest } = e;
           if (t === "token") {
@@ -421,16 +417,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         },
       };
 
-      /** The final answer: the reply, "Agent" done and the end of the response, at once. Checkpoint saving goes on unseen. */
+      /** The final answer: the reply and the end of the response, at once. Checkpoint saving goes on unseen. */
       function onAnswer(reply: string) {
         if (replied) return;
-        send("trace", {
-          id: "agent",
-          label: "Agent",
-          status: "done",
-          durationMs: ms() - tStage,
-          detail: { complexity: store.signals?.complexity, modelSteps: store.turn.step, toolCalls: store.turn.toolCalls ?? 0 },
-        });
         // The final step's text alone would replace everything streamed before it ("let me check…" would vanish).
         // When what was streamed ends with this reply, it IS the reply plus earlier steps' text: keep all of it.
         const streamed = partial.trim();
@@ -452,6 +441,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       /** The guard's verdict, the moment the guard node has it (not when the whole first graph step ends). */
       function onGuard(e: Extract<HeavyEvent, { t: "guard" }>) {
         tGuard = ms();
+        timing.mark("guard");
+        timing.add("🛡️", "guard", tGuard - tCheck);
         send("trace", {
           id: "check",
           label: "Checking query",
@@ -471,13 +462,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           outbox.push({ messageId: refusalId, role: "assistant", kind: "refusal", text: refusal, durationMs: ms(), createdAt: Date.now() });
         } else if (e.modelKind === "instant") {
           path = "instant";
-          send("trace", { id: "reply", label: "Reply", status: "running" });
+          send("trace", { id: "reply", label: "Working", status: "running" });
           if (held) send("token", { id: replyId, text: held });
           held = "";
         } else {
           path = "dropped";
           held = "";
-          send("trace", { id: "agent", label: "Agent", status: "running" });
           // search on the user's own words while the agent is still thinking. Skipped when no search is needed, and
           // for follow-ups ("yes compare", "compare those 3"): they are about agents already shown, not a new search
           const mode = store.signals?.searchMode ?? "task";
@@ -532,7 +522,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           detail: { authMs: tAuth, rateLimitMs: tLimitMs, threadMs: tStateMs },
         });
         send("trace", { id: "check", label: "Checking query", status: "running" });
-        const tGraph = ms();
 
         const run = await graph.stream(
           { messages: [new HumanMessage({ content: text, id: messageId })], chatId, userId },
@@ -563,19 +552,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
               .slice(from + 1)
               .filter((m) => m.type === "ai" && !m.tool_calls?.length)
               .at(-1);
-            send("trace", {
-              id: "agent",
-              label: "Agent",
-              status: "done",
-              durationMs: ms() - tStage,
-              detail: {
-                complexity: store.signals?.complexity,
-                modelSteps: store.turn.step,
-                toolCalls: store.turn.toolCalls ?? 0,
-                pausedForApproval: !!update.heavy.proposal,
-              },
-            });
-            console.log(`[chef:model] chat=${chatId} agent done model=${agentModel} tier=${agentTier}${store.turn.modelErrors?.length ? ` errors=${JSON.stringify(store.turn.modelErrors)}` : ""}`);
             finalReply(typeof last?.content === "string" ? last.content : "");
           }
 
@@ -583,23 +559,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
             const reply = update.finalize.messages?.[0]?.content;
             send("trace", {
               id: "reply",
-              label: "Reply",
+              label: "Working",
               status: "done",
               durationMs: ms() - tStage,
-              detail: { tools: "none (chit-chat)", firstTokenAfterCheckMs: tFirstToken ? tFirstToken - tCheck : null },
             });
             if (typeof reply === "string") finalReply(reply);
           }
         }
         send("done", {});
-        console.log(
-          `[chef:latency] chat=${chatId} auth=${tAuth}ms graphReady=${tGraph - tAuth}ms guardDone@${tGuard}ms firstToken@${tFirstToken}ms streamEnd@${ms()}ms refused=${refused}`,
-        );
       } catch (e) {
         if (req.signal.aborted) {
           // Stop: keep what was already said, so the chat and the history agree
           stopped = true;
-          console.log(`[chef] chat=${chatId} stopped by the user after ${ms()}ms (${partial.length} chars streamed)`);
           if (partial.trim() && !replied) {
             replied = true;
             outbox.push({ messageId: replyId, role: "assistant", kind: "text", text: partial, durationMs: ms(), createdAt: Date.now() });
@@ -610,6 +581,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           send("error", { message: f.message, code: f.code, detail: f.detail });
         }
       } finally {
+        // 💬 from the first token to the end, 🏁 when the first token reached the browser
+        if (tFirstToken) {
+          timing.add("💬", "answer", ms() - tFirstToken, 5);
+          timing.add("🏁", "first-token@", tFirstToken);
+        }
+        // 🪫 how long the graph kept saving after the answer was shown: this is how long Send stays disabled
+        if (tAnswerAt) timing.add("🪫", "save-tail", ms() - tAnswerAt, 5);
+        timing.print(`⏱️ ${(ms() / 1000).toFixed(1)}s${stopped ? " ⏹️" : refused ? " ⛔" : ""}`);
         settle(log, stopped);
         endResponse();
         turnFinished();
@@ -620,21 +599,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   // After the response: flush the chat copy, save this turn's trace with the user's message, then compact if due.
   after(async () => {
     await turnDone; // the response may have ended at the final answer, before the graph finished
-    await outbox.idle();
+    await timing.span("💾", "save", () => outbox.idle(), 5);
     if (!testing && !isResume && (log.steps.length || log.blocks.length)) {
       let meta = JSON.stringify(log);
       if (meta.length > MAX_META) {
         for (const b of log.blocks) if (typeof b.output === "string") b.output = `${(b.output as string).slice(0, 500)}…`;
         meta = JSON.stringify(log).slice(0, MAX_META);
       }
-      await convex
-        .mutation(api.chat.setMeta, { chatId, messageId, meta })
-        .catch((e) => console.error(`[chef] chat=${chatId} saving the trace failed:`, e instanceof Error ? e.message : e));
+      await timing.span("🗂️", "trace", () =>
+        convex
+          .mutation(api.chat.setMeta, { chatId, messageId, meta })
+          .catch((e) => console.error(`[chef] chat=${chatId} saving the trace failed:`, e instanceof Error ? e.message : e)),
+      5);
     }
     try {
-      if (!isResume) await maybeCompact(graph, threadConfig, chatId);
+      if (!isResume) await timing.span("🧹", "compact-check", () => maybeCompact(graph, threadConfig, chatId), 5);
     } finally {
-      await flushTraces(); // the traces of this turn leave the server before the instance can be frozen
+      await timing.span("📡", "flush", () => flushTraces(), 5); // the traces of this turn leave the server before the instance can be frozen
+      timing.print("🌙 after");
     }
   });
 

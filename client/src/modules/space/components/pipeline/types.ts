@@ -39,6 +39,5 @@ export function upstreamFields(steps: Step[], index: number): Array<FlatField & 
   );
 }
 
-/** Top-level inputs a person can fill. File uploads are not offered in v1. */
-export const editableInputs = (inputs: FlatField[]) =>
-  inputs.filter((f) => !f.path.includes(".") && !f.path.includes("[]") && f.sem !== "file_base64" && f.sem !== "file_name");
+/** Top-level inputs a person can fill (shared with the server's checks). */
+export { editableInputs } from "../../../../../convex/lib/pipelineIO";

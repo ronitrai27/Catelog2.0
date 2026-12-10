@@ -52,7 +52,8 @@ function StatusDot({ status, stale }: { status: string; stale?: boolean }) {
   if (status === "running" && !stale) return <Spinner className="size-3.5" />;
   if (status === "succeeded") return <CircleCheck className="size-4 text-emerald-600" />;
   if (status === "running") return <Clock className="size-4 text-amber-500" />;
-  if (status === "skipped" || status === "pending") return <span className="size-2 rounded-full bg-neutral-300 dark:bg-neutral-600" />;
+  if (status === "queued") return <Spinner className="size-3.5" />;
+  if (status === "skipped" || status === "pending" || status === "cancelled") return <span className="size-2 rounded-full bg-neutral-300 dark:bg-neutral-600" />;
   return <CircleX className="size-4 text-red-500" />;
 }
 
@@ -123,13 +124,14 @@ function Detail({ id, onBack, onClose }: { id: string; onBack: () => void; onClo
         </div>
       </>
     );
-  const running = d.status === "running";
+  const running = d.status === "running" || d.status === "queued";
+  const label = { queued: "Starting", running: "Running", succeeded: "Succeeded", failed: "Failed", cancelled: "Stopped" }[d.status] ?? d.status;
   const focus = open ?? d.steps.find((s) => s.status === "running")?.stepId ?? null;
   return (
     <>
       <PanelHeader title={d.name} onBack={onBack} onClose={onClose} />
       <div className="grid shrink-0 grid-cols-3 gap-px border-b border-border bg-border text-center">
-        <Stat label="Status" value={running ? "Running" : d.status === "succeeded" ? "Succeeded" : "Failed"} tone={running ? "blue" : d.status === "succeeded" ? "green" : "red"} />
+        <Stat label="Status" value={label} tone={running ? "blue" : d.status === "succeeded" ? "green" : d.status === "cancelled" ? undefined : "red"} />
         <div className="bg-background py-2.5">
           <p className="text-[11px] text-muted-foreground">Credits used</p>
           <div className="mt-1 flex justify-center">
@@ -139,6 +141,16 @@ function Detail({ id, onBack, onClose }: { id: string; onBack: () => void; onClo
         <Stat label="Duration" value={d.durationMs != null ? fmtDuration(d.durationMs) : running ? "Running" : "-"} />
       </div>
 
+      {(d.error || d.heldCredits > 0) && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          {d.error && <span className="min-w-0 flex-1 text-red-600">{d.error}</span>}
+          {d.heldCredits > 0 && (
+            <span className="ml-auto flex items-center gap-1.5">
+              Held for next steps <CreditBadge value={d.heldCredits} />
+            </span>
+          )}
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {d.steps.map((s, i) => {
           const isOpen = focus === s.stepId;

@@ -2,6 +2,8 @@
  * OpenAI Decisions API (POST /v1/decisions, gpt-6-luna): typed questions in, probabilities out.
  * Request: { model, input, questions[] }. Response: { answers[] } in question order, each carrying its question `name`.
  */
+import { CFG } from "../config";
+
 const DECISIONS_URL = "https://api.openai.com/v1/decisions";
 
 export type PredicateQuestion = { type: "predicate"; name: string; instructions: string };
@@ -37,7 +39,7 @@ export function decisionsKey(): string | undefined {
 export async function askDecisions(
   input: string,
   questions: DecisionQuestion[],
-  { timeoutMs = 3000, cacheKey = "chef-guard" }: { timeoutMs?: number; cacheKey?: string } = {},
+  { timeoutMs = CFG.guardTimeoutMs, cacheKey = "chef-guard" }: { timeoutMs?: number; cacheKey?: string } = {},
 ): Promise<DecisionsResult> {
   const key = decisionsKey();
   if (!key) throw new DecisionsError("OPENAI_API_KEY / OPENAPI_KEY not set");

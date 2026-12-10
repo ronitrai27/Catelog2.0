@@ -86,3 +86,29 @@ export async function reportEvents(runId: string, events: Array<{ type: string; 
     /* the live feed is best-effort; the run itself carries on */
   }
 }
+
+// ─── Pipelines ──────────────────────────────────────────────────────
+
+export type OpenStepResult =
+  | { kind: "started"; runId: string; timeoutSeconds: number }
+  | { kind: "busy"; retryAfterSec: number }
+  | { kind: "failed"; code: string; message: string };
+
+export type CloseStepResult = { ok: true } | { ok: false; code: string; message: string };
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await postWithRetry(path, body);
+  // 4xx is a bad request, not a blip: retrying it would only delay the failure
+  if (res.status >= 400 && res.status < 500) throw ApplicationFailure.nonRetryable(`Convex ${path} answered ${res.status}`);
+  if (!res.ok) throw new Error(`Convex ${path} answered ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export const openPipelineStepCall = (pipelineRunId: string, index: number) =>
+  postJson<OpenStepResult>("/worker/pipeline-open-step", { pipelineRunId, index });
+
+export const closePipelineStepCall = (pipelineRunId: string, index: number) =>
+  postJson<CloseStepResult>("/worker/pipeline-close-step", { pipelineRunId, index });
+
+export const finishPipelineCall = (pipelineRunId: string, status: "succeeded" | "failed" | "cancelled", error?: RunFailure) =>
+  postJson<{ ok: boolean }>("/worker/pipeline-finish", { pipelineRunId, status, error });

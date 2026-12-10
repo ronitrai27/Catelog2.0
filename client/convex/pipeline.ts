@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { acceptedTypes, feedsTypes, flattenSchema, type SemType } from "./lib/pipelineIO";
 
@@ -50,7 +50,15 @@ export const backfill = internalMutation({
   },
 });
 
-function card(a: Doc<"agents">, minMicros: number | null) {
+/** Cheapest price of an agent's latest plan, in micros, or null when it has none. */
+export async function minMicrosOf(ctx: QueryCtx, agentId: Id<"agents">): Promise<number | null> {
+  const price = await ctx.db.query("agent_pricing").withIndex("by_agent_created", (x) => x.eq("agentId", agentId)).order("desc").first();
+  const plan = price?.plan as { shape?: string; priceMicros?: number; pricePerUnitMicros?: number; tiers?: Array<{ priceMicros: number }> } | undefined;
+  const micros = !plan ? null : plan.shape === "per_run" ? plan.priceMicros : plan.shape === "per_unit" ? plan.pricePerUnitMicros : plan.tiers ? Math.min(...plan.tiers.map((t) => t.priceMicros)) : null;
+  return (micros as number | null | undefined) ?? null;
+}
+
+export function card(a: Doc<"agents">, minMicros: number | null) {
   return {
     id: a._id as string,
     slug: a.slug,

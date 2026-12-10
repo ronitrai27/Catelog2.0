@@ -598,7 +598,6 @@ export async function findAgents(rawArgs: unknown): Promise<FindAgentsResult> {
     if (picked) return await byName(req, picked, limit, true);
     // "compare those 3", "yes compare": nothing to search for, the user means the cards already shown
     if (isReferenceOnly(query) || (topicWords(query).length === 0 && isReferenceOnly(req.lastUserText))) {
-      console.log(`[chef:find_agents] refused a reference-only search: query="${query.slice(0, 80)}"`);
       return fail(REFERENCE_FAIL);
     }
     if (mode === "top") return await byTop(req, query, limit, hosting);

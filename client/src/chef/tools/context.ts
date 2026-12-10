@@ -102,6 +102,8 @@ export type ChefRequest = {
   speculative?: Promise<FindAgentsResult | null> | null;
   /** Fires when the user presses Stop (the request is aborted). */
   signal?: AbortSignal;
+  /** Per-stage timings of this turn, printed by the route. */
+  timing?: import("../timing").Timing;
   /** Testing mode only: inject tool faults (#timeout, #fail, #failall in the message). */
   testFault?: TestFault;
   /** Per-turn counters: model step number, and the run note fetched once per turn. */

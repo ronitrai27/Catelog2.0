@@ -3,7 +3,7 @@
 import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
-import { Client, Connection } from "@temporalio/client";
+import { Client, Connection, WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
 
 const DEFAULT_TASK_QUEUE = "catelog-agent-runs";
 /** Inputs above this go to file storage. Above MAX they are refused. */
@@ -122,5 +122,69 @@ export const start = action({
       throw new ConvexError({ code: "WORKFLOW_START_FAILED", message });
     }
     return { ok: true, heldCredits: begun.heldCredits };
+  },
+});
+
+// ─── Pipelines ──────────────────────────────────────────────────────
+
+const pipelineStep = v.object({ stepId: v.string(), slug: v.string(), mappingsJson: v.string(), manualJson: v.string() });
+
+/**
+ * Run button of the pipeline builder (and later MCP / chef). Holds the whole chain, then starts one parent
+ * workflow on the server. From here on nothing depends on the browser: closing the tab doesn't stop the pipeline.
+ * workflowId = pipe-<pipelineRunId>: a repeated start (same idempotency key) never runs it twice.
+ */
+export const startPipeline = action({
+  args: {
+    name: v.string(),
+    pipelineId: v.optional(v.id("pipelines")),
+    steps: v.array(pipelineStep),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ id: string }> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Please sign in." });
+
+    const admitted = await ctx.runMutation(internal.pipelineRuns.admit, { userId: identity.subject, ...args });
+    if (!admitted.ok) throw new ConvexError({ code: admitted.code, message: admitted.message });
+    const id = admitted.id as string;
+    // Same key seen before: that pipeline was already started (or already closed). Never start it twice.
+    if (admitted.existing) return { id };
+
+    try {
+      const client = await getClient();
+      await client.workflow.start("runPipelineWorkflow", {
+        taskQueue: process.env.TEMPORAL_TASK_QUEUE ?? DEFAULT_TASK_QUEUE,
+        workflowId: `pipe-${id}`,
+        args: [{ pipelineRunId: id, stepCount: admitted.stepCount }],
+        workflowExecutionTimeout: `${admitted.timeoutSeconds + 300} seconds`,
+      });
+    } catch (err) {
+      // Same key retried: the workflow is already running, which is what we want
+      if (err instanceof WorkflowExecutionAlreadyStartedError) return { id };
+      console.error("startPipeline: workflow start failed", err);
+      const message = "Could not start the pipeline. Nothing was charged.";
+      await ctx.runMutation(internal.pipelineRuns.finish, { id: admitted.id, status: "failed", error: { code: "WORKFLOW_START_FAILED", message } });
+      throw new ConvexError({ code: "WORKFLOW_START_FAILED", message });
+    }
+    return { id };
+  },
+});
+
+/** Cancels the pipeline's workflow. If it no longer exists, the pipeline is closed here so the hold is released. */
+export const cancelPipeline = internalAction({
+  args: { id: v.id("pipeline_runs") },
+  handler: async (ctx, { id }) => {
+    try {
+      const client = await getClient();
+      await client.workflow.getHandle(`pipe-${id}`).cancel();
+    } catch (err) {
+      console.error("cancelPipeline: workflow cancel failed, closing directly", err);
+      await ctx.runMutation(internal.pipelineRuns.finish, {
+        id,
+        status: "cancelled",
+        error: { code: "CANCELLED", message: "Stopped by you." },
+      });
+    }
   },
 });
