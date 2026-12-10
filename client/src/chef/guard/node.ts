@@ -4,7 +4,6 @@ import { ChefGraphState } from "../state";
 import { nextMode, type Mode } from "../mode";
 import { PIPELINE_SKILL, preloadMessages } from "../skills";
 import { askDecisions, DecisionsError } from "./decisions";
-import { promptGuardScore, PromptGuardError } from "./prompt-guard";
 import { GUARD_QUESTIONS, guardInput } from "./questions";
 import { decide } from "./router";
 import { chefRequest } from "../tools/context";
@@ -44,10 +43,9 @@ function lastText(content: unknown): string {
 type Timed<T> = { ok: true; value: T; ms: number } | { ok: false; error: string; ms: number };
 export type ClassifierResults = {
   decR: Timed<Awaited<ReturnType<typeof askDecisions>>>;
-  pgR: Timed<number>;
 };
 
-/** Both classifiers side by side, each with its own timeout. The route starts this before the graph runs. */
+/** The Decisions classifier, with one retry. The route starts this before the graph runs. */
 export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = [], mode: Mode = "chef"): Promise<ClassifierResults> {
   const timed = async <T>(p: Promise<T>): Promise<Timed<T>> => {
     const t = Date.now();
@@ -57,27 +55,23 @@ export function runClassifiers(text: string, lastAssistant: string, phase: strin
       return { ok: false, error: errText(e), ms: Date.now() - t };
     }
   };
-  return Promise.all([
-    timed(
-      (async () => {
-        const input = guardInput(text, lastAssistant, phase, shownAgents, mode);
-        try {
-          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardTimeoutMs });
-        } catch {
-          return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardRetryTimeoutMs });
-        }
-      })(),
-    ),
-    timed(promptGuardScore(text, { timeoutMs: CFG.guardTimeoutMs })),
-  ]).then(([decR, pgR]) => ({ decR, pgR }));
+  return timed(
+    (async () => {
+      const input = guardInput(text, lastAssistant, phase, shownAgents, mode);
+      try {
+        return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardTimeoutMs });
+      } catch {
+        return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardRetryTimeoutMs });
+      }
+    })(),
+  ).then((decR) => ({ decR }));
 }
 
-const errText = (e: unknown) => (e instanceof DecisionsError || e instanceof PromptGuardError || e instanceof Error ? e.message : "unknown error");
+const errText = (e: unknown) => (e instanceof DecisionsError || e instanceof Error ? e.message : "unknown error");
 
 /**
- * Model layer of the guard (the regex layer already ran in the route). The OpenAI Decisions model (safety + routing
- * signals) and Llama Prompt Guard 2 (injection classifier) run at the same time, each with its own 3 s timeout;
- * a plain function combines their answers.
+ * Model layer of the guard (the regex layer already ran in the route). The OpenAI Decisions model answers the safety
+ * and routing questions; a plain function turns its answers into a verdict.
  */
 export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const started = Date.now();
@@ -89,13 +83,11 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   // usually already started by the route while the thread was loading; otherwise start it now
   const early = chefRequest.getStore()?.preGuard;
   const shown = (state.shownAgents?.agents ?? []).map((a) => a.name);
-  const { decR, pgR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown, state.mode ?? "chef"));
+  const { decR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown, state.mode ?? "chef"));
   const dec = decR.ok ? ({ status: "fulfilled", value: decR.value } as const) : ({ status: "rejected", reason: new Error(decR.error) } as const);
-  const pg = pgR.ok ? ({ status: "fulfilled", value: pgR.value } as const) : ({ status: "rejected", reason: new Error(pgR.error) } as const);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
-  const promptGuard = pg.status === "fulfilled" ? pg.value : null;
 
-  const d = decide({ decisions, promptGuard }, state.phase);
+  const d = decide({ decisions }, state.phase);
   const store = chefRequest.getStore();
   if (store) store.signals = d.signals;
   // the mode for this turn: a refused turn changes nothing; otherwise code decides from the guard's answers
@@ -123,9 +115,6 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
       decisions: decR.ok
         ? { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, scores: d.scores }
         : { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, error: decR.error },
-      promptGuard: pgR.ok
-        ? { model: process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m", ms: pgR.ms, score: Number(pgR.value.toFixed(4)) }
-        : { model: process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m", ms: pgR.ms, error: pgR.error },
       timeoutMs: CFG.guardTimeoutMs,
     },
   });
@@ -147,13 +136,12 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const n = (v: number | null | undefined) => (v === null || v === undefined ? "–" : v > 0 && v < 0.01 ? v.toFixed(3) : String(Math.round(v * 100) / 100));
   const sc = d.scores;
   store?.timing?.add("🧭", "decisions", decR.ms);
-  store?.timing?.add("🕵️", "pg", pgR.ms);
   console.log(
     `🛡️ ${state.chatId.slice(0, 8)} ${d.action === "block" ? `⛔ BLOCK ${d.reason}` : `✅ ALLOW → ${d.model}${d.hardened ? " 🔒" : ""} (${d.reason})`}` +
       ` │ jailbreak ${n(sc?.jailbreak)} · hijack ${n(sc?.hijack)} · topic ${n(sc?.onTopic)} · sensitive ${n(sc?.sensitive)}` +
-      ` │ chat ${n(sc?.chitchat)} · tools ${n(sc?.needsTools)} · pg ${n(sc?.promptGuard)}` +
+      ` │ chat ${n(sc?.chitchat)} · tools ${n(sc?.needsTools)}` +
       ` │ mode ${modeChanged ? `${before}→${mode}` : mode}` +
-      ` │ 🧭 ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`} 🕵️ ${pgR.ok ? `${pgR.ms}ms` : `✗ ${pgR.error}`}` +
+      ` │ 🧭 ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`}` +
       (d.refused?.length ? ` │ ❔ refused ${d.refused.join(",")}` : ""),
   );
 

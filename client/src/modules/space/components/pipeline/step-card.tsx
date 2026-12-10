@@ -12,7 +12,7 @@ import { CreditBadge } from "./credit-badge";
 import { editableInputs, upstreamFields, type Step } from "./types";
 
 const SELECT =
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
+  "h-8 w-full min-w-0 rounded-sm border border-neutral-300 bg-neutral-100 px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-input dark:bg-input/30";
 
 /** Transform to use when the user picks a source by hand. */
 function transformFor(from: FlatField, to: FlatField): Transform {
@@ -172,7 +172,7 @@ function ValueInput({
       value={value}
       placeholder={field.hasDefault ? `Default: ${String(field.defaultValue)}` : (field.description ?? field.key)}
       onChange={(e) => onChange(e.target.value)}
-      className="h-8 text-xs md:text-xs"
+      className="h-8 rounded-sm border-neutral-300 bg-neutral-100 text-xs md:text-xs dark:border-input dark:bg-input/30"
     />
   );
 }

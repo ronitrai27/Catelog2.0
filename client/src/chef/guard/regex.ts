@@ -1,7 +1,7 @@
 /**
  * Layer 0 of the guard: instant, free checks that run before any model sees the message.
  * Cleans what is invisible (zero-width, text-direction and control characters) and refuses the
- * cheap, well-known attack shapes. Anything subtle is left to the Decisions + Prompt Guard layer.
+ * cheap, well-known attack shapes. Anything subtle is left to the Decisions layer.
  */
 export type RegexVerdict = { ok: true; text: string } | { ok: false; reason: string; text: string };
 

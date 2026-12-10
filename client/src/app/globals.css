@@ -356,3 +356,30 @@
 }
 .empty-glass { animation: empty-glass-sweep 5s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .empty-glass { animation: none; } }
+
+
+/* Purple light that runs once around the input's outer ring, then vanishes. Colours are set per run (see RingRun). */
+@property --ring-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.ring-run {
+  position: absolute;
+  inset: 0;
+  padding: 6px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--ring-a), transparent 0deg 250deg, var(--ring-c1) 285deg, var(--ring-c2) 320deg, var(--ring-c3) 350deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: ring-run 7s linear infinite;
+}
+@keyframes ring-run {
+  0% { --ring-a: 0deg; opacity: 1; }
+  32% { --ring-a: 450deg; opacity: 1; }
+  33%, 100% { --ring-a: 450deg; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring-run { animation: none; opacity: 0; }
+}

@@ -1,7 +1,6 @@
-// Latency check: Postgres round trips, the Decisions guard call and Prompt Guard. Run: pnpm chef:ping
+// Latency check: Postgres round trips, and the Decisions guard call. Run: pnpm chef:ping
 import pg from "pg";
 import { askDecisions } from "./guard/decisions";
-import { promptGuardScore } from "./guard/prompt-guard";
 import { GUARD_QUESTIONS, guardInput } from "./guard/questions";
 
 const time = async <T,>(label: string, f: () => Promise<T>) => {
@@ -20,4 +19,3 @@ if (process.env.DATABASE_URL) {
   await pool.end();
 } else console.log("postgres: DATABASE_URL not set, skipped");
 for (let i = 1; i <= 3; i++) await time(`decisions guard call #${i}`, () => askDecisions(guardInput("hello", "", "understand"), GUARD_QUESTIONS));
-for (let i = 1; i <= 3; i++) await time(`prompt guard call #${i}`, () => promptGuardScore("find me a research agent"));

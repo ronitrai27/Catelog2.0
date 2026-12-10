@@ -1,7 +1,7 @@
 /**
  * Per-turn stage timings, printed as one line per phase (see `print`). One Timing lives in the request store for the
  * turn; every stage adds a part with an emoji key:
- *   🔐 auth  🚦 rate limit  ⏳ compaction wait  🧵 thread load  🛡️ guard (🧭 Decisions, 🕵️ Prompt Guard)
+ *   🔐 auth  🚦 rate limit  ⏳ compaction wait  🧵 thread load  🛡️ guard (🧭 Decisions)
  *   🚀 agent start  📋 context build  ⚡ model time to first chunk  🧠 reasoning  🔧 tools  💬 answer stream
  *   💾 save  🗂️ trace  🧹 compaction  📡 trace flush
  */

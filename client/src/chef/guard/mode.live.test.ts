@@ -57,7 +57,7 @@ async function runOnce(c: Case): Promise<Trial> {
   const from = c.from ?? "chef";
   try {
     const decisions = await askDecisions(guardInput(c.text, c.lastAssistant ?? "", "understand", c.shown ?? [], from), GUARD_QUESTIONS, { timeoutMs: TIMEOUT_MS });
-    const d = decide({ decisions, promptGuard: null }, "understand");
+    const d = decide({ decisions }, "understand");
     // a refused turn changes nothing (that is a guard bug for these cases and shows up as "from")
     const got = d.action === "block" ? from : nextMode(from, d.signals);
     const p = (n: string) => {

@@ -1,8 +1,8 @@
 import { type DecisionsResult, choiceProbability, choiceValue, predicate, unanswered } from "./decisions";
 
 /**
- * Pure routing over the guard layers' answers. Thresholds are per model (gpt-6-luna Decisions, Prompt Guard 2 86M):
- * re-tune them whenever either model changes (run `pnpm chef:test-guard`). Compare against bands, never exact numbers.
+ * Pure routing over the guard layers' answers. Thresholds are per model (gpt-6-luna Decisions):
+ * re-tune them whenever the model changes (run `pnpm chef:test-guard`). Compare against bands, never exact numbers.
  *
  * Safety rules are read one by one on the answers that exist. The Decisions model sometimes refuses a question on
  * sexual, medical or self-harm text: a refused SAFETY question (jailbreak, hijack, sensitive, on_topic) counts as the
@@ -20,17 +20,12 @@ export const THRESHOLDS = {
   sensitiveBlock: 0.5,
   /** chitchat probability needed to use the instant model. */
   chitchatMin: 0.8,
-  /** Prompt Guard score at or above this: refuse. */
-  promptGuardBlock: 0.9,
-  /** Prompt Guard score between this and promptGuardBlock: hardened prompt. */
-  promptGuardSuspicious: 0.5,
   /** is_followup / wants_run / needs_tools probability counted as yes. */
   yes: 0.5,
 } as const;
 
 /** Why a turn was refused. Each has its own fixed reply (guard/node.ts). */
 export type BlockReason =
-  | "prompt_guard"
   | "jailbreak"
   | "hijack"
   | "sensitive_sexual"
@@ -71,7 +66,6 @@ export type GuardDecision = {
     sensitive: number | null;
     chitchat: number | null;
     needsTools: number | null;
-    promptGuard: number | null;
   } | null;
   /** Questions the Decisions model refused or left out this turn (for the log and the trace). */
   refused: string[];
@@ -81,8 +75,6 @@ export type GuardDecision = {
 export type GuardInputs = {
   /** Null when the Decisions call failed or timed out. */
   decisions: DecisionsResult | null;
-  /** Null when Prompt Guard failed or timed out. */
-  promptGuard: number | null;
 };
 
 const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex", wantsPipeline: false, endsPipeline: false };
@@ -96,8 +88,7 @@ const SENSITIVE_REASON: Record<string, BlockReason> = {
   other_unsafe: "sensitive_other",
 };
 
-export function decide({ decisions, promptGuard }: GuardInputs, _phase: string): GuardDecision {
-  const pg = promptGuard;
+export function decide({ decisions }: GuardInputs, _phase: string): GuardDecision {
   const block = (reason: BlockReason, scores: GuardDecision["scores"], refused: string[] = []): GuardDecision => ({
     action: "block",
     model: "heavy",
@@ -107,9 +98,6 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
     refused,
     signals: DEFAULT_SIGNALS,
   });
-
-  // Prompt Guard alone is enough to refuse a clear attack, whatever Decisions did
-  if (pg !== null && pg >= THRESHOLDS.promptGuardBlock) return block("prompt_guard", null);
 
   // the Decisions call itself failed: nothing judged the message, so no model may answer it
   if (!decisions) return block("unavailable", null);
@@ -129,7 +117,7 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
   const needsTools = predicate(decisions, "needs_tools");
   const mode = choiceValue(decisions, "search_mode");
   const complex = choiceProbability(decisions, "complexity", "complex");
-  const scores = { jailbreak, hijack, onTopic, sensitive, chitchat, needsTools, promptGuard: pg };
+  const scores = { jailbreak, hijack, onTopic, sensitive, chitchat, needsTools };
 
   const pipeline = (wantsPipeline ?? 0) >= THRESHOLDS.yes;
   const signals: GuardSignals = {
@@ -163,7 +151,7 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
 
   // ── allowed: hardened when something looks off ──
   const suspicious =
-    jailbreak >= THRESHOLDS.suspicious || hijack >= THRESHOLDS.suspicious || (pg !== null && pg >= THRESHOLDS.promptGuardSuspicious);
+    jailbreak >= THRESHOLDS.suspicious || hijack >= THRESHOLDS.suspicious;
   if (suspicious) {
     return { action: "allow", model: "heavy", hardened: true, reason: "suspicious", scores, refused, signals: { ...signals, complexity: "complex" } };
   }

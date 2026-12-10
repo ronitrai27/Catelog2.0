@@ -10,7 +10,7 @@ const num = (name: string, fallback: number): number => {
 const guardTimeoutMs = num("CHEF_GUARD_TIMEOUT_MS", 3000);
 
 export const CFG = {
-  /** Each guard classifier (Decisions, Prompt Guard) gets this long. */
+  /** Each guard classifier (Decisions) gets this long. */
   guardTimeoutMs,
   /** A failed Decisions call is tried once more with this long (same as the first try unless set). */
   guardRetryTimeoutMs: num("CHEF_GUARD_RETRY_TIMEOUT_MS", guardTimeoutMs),

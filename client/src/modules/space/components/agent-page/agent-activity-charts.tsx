@@ -249,14 +249,8 @@ export function AgentActivityCharts({ daily, runs: runPoints }: { daily: DailyPo
         <ChartContainer config={{ avgMs: { label: "Avg latency", color: PURPLE } }} className="h-52 w-full">
           <AreaChart data={data} margin={{ left: 18, right: 18, top: 16, bottom: 0 }}>
             <defs>
-              <linearGradient id="lat-stroke" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={YELLOW} />
-                <stop offset="45%" stopColor={LILAC} />
-                <stop offset="100%" stopColor={PURPLE} />
-              </linearGradient>
               <linearGradient id="lat-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={YELLOW} stopOpacity={0.22} />
-                <stop offset="45%" stopColor={LILAC} stopOpacity={0.12} />
+                <stop offset="0%" stopColor={PURPLE} stopOpacity={0.08} />
                 <stop offset="100%" stopColor={PURPLE} stopOpacity={0} />
               </linearGradient>
             </defs>
@@ -283,12 +277,13 @@ export function AgentActivityCharts({ daily, runs: runPoints }: { daily: DailyPo
             <Area
               type="monotone"
               dataKey="avgMs"
-              stroke="url(#lat-stroke)"
-              strokeWidth={2.5}
+              stroke={PURPLE}
+              strokeWidth={1.5}
+              strokeOpacity={0.85}
               fill="url(#lat-fill)"
               connectNulls
               dot={false}
-              activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--background)", fill: LILAC }}
+              activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--background)", fill: PURPLE }}
             />
           </AreaChart>
         </ChartContainer>

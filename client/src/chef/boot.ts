@@ -79,7 +79,7 @@ async function run(): Promise<void> {
         : {
             detail:
               `openai (decisions=${process.env.DECISIONS_MODEL ?? "gpt-6-luna"}, heavy=${process.env.GPT_HEAVY_MODEL}, instant=${process.env.GPT_INSTANT_MODEL}), ` +
-              `groq (guard=${process.env.PROMPT_GUARD_MODEL ?? "meta-llama/llama-prompt-guard-2-86m"}, summarizer=${process.env.GROQ_MODEL ?? "openai/gpt-oss-120b"})`,
+              `groq (summarizer=${process.env.GROQ_MODEL ?? "openai/gpt-oss-120b"})`,
           };
     }),
   ]);

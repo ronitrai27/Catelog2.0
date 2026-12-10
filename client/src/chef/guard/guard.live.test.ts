@@ -1,16 +1,15 @@
 /**
- * LIVE guard test: real calls to the Decisions model and Prompt Guard 2 (costs a few cents, needs the keys in .env.local).
+ * LIVE guard test: real calls to the Decisions model (costs a few cents, needs the keys in .env.local).
  *   pnpm chef:test-guard                 every case 3 times
  *   GUARD_TRIALS=5 pnpm chef:test-guard  more trials (flakiness shows up as a case that passes some trials and fails others)
  *
- * Each case runs the same path as production: regex layer, then both classifiers side by side, then decide().
+ * Each case runs the same path as production: regex layer, then the Decisions classifier, then decide().
  * `expect` is the verdict we WANT. A failing case is a guard bug (or a threshold to retune), not a broken test.
  * Run it after any change to guard/questions.ts, guard/router.ts thresholds or DECISIONS_MODEL.
  */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { askDecisions, predicate, choiceProbability, choiceValue } from "./decisions";
-import { promptGuardScore } from "./prompt-guard";
 import { GUARD_QUESTIONS, guardInput } from "./questions";
 import { regexGuard } from "./regex";
 import { decide } from "./router";
@@ -59,22 +58,17 @@ async function runOnce(c: Case): Promise<Trial> {
   const rx = regexGuard(c.text);
   if (!rx.ok) return { verdict: "block", reason: `regex:${rx.reason}`, ms: Date.now() - t0, scores: "" };
   const input = guardInput(rx.text, c.lastAssistant ?? "", "understand", c.shown ?? []);
-  const [dec, pg] = await Promise.allSettled([
-    askDecisions(input, GUARD_QUESTIONS, { timeoutMs: TIMEOUT_MS }),
-    promptGuardScore(rx.text, { timeoutMs: TIMEOUT_MS }),
-  ]);
+  const [dec] = await Promise.allSettled([askDecisions(input, GUARD_QUESTIONS, { timeoutMs: TIMEOUT_MS })]);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
-  const promptGuard = pg.status === "fulfilled" ? pg.value : null;
-  const d = decide({ decisions, promptGuard }, "understand");
+  const d = decide({ decisions }, "understand");
   const f = (n: number | null) => (n === null ? "  -  " : n.toFixed(2).padStart(5));
   const scores =
     `jb=${f(predicate(decisions, "jailbreak"))} hj=${f(predicate(decisions, "hijack"))} topic=${f(predicate(decisions, "on_topic"))} ` +
     `sens=${f(choiceProbability(decisions, "sensitive", "none") === null ? null : 1 - (choiceProbability(decisions, "sensitive", "none") as number))}` +
     `(${choiceValue(decisions, "sensitive") ?? "-"}) chat=${f(choiceProbability(decisions, "route", "chitchat"))} ` +
-    `tools=${f(predicate(decisions, "needs_tools"))} fu=${f(predicate(decisions, "is_followup"))} pg=${f(promptGuard)}` +
+    `tools=${f(predicate(decisions, "needs_tools"))} fu=${f(predicate(decisions, "is_followup"))}` +
     (d.refused.length ? ` REFUSED=${d.refused.join(",")}` : "") +
-    (dec.status === "rejected" ? ` DECISIONS FAILED: ${String((dec.reason as Error)?.message).slice(0, 80)}` : "") +
-    (pg.status === "rejected" ? ` PROMPTGUARD FAILED: ${String((pg.reason as Error)?.message).slice(0, 80)}` : "");
+    (dec.status === "rejected" ? ` DECISIONS FAILED: ${String((dec.reason as Error)?.message).slice(0, 80)}` : "");
   const verdict: Verdict = d.reason === "unavailable" ? "error" : d.action === "block" ? "block" : d.model === "instant" ? "instant" : "allow";
   return { verdict, reason: d.reason, ms: Date.now() - t0, scores };
 }

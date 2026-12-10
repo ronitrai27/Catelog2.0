@@ -1,10 +1,11 @@
 "use client";
 
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 /** Renders the chef's reply: bold, lists, tables, code and links, styled to match the chat. Raw HTML is not allowed. */
-export function ChefMarkdown({ children, compact = false }: { children: string; compact?: boolean }) {
+export const ChefMarkdown = memo(function ChefMarkdown({ children, compact = false }: { children: string; compact?: boolean }) {
   return (
     <div
       className={
@@ -69,4 +70,4 @@ export function ChefMarkdown({ children, compact = false }: { children: string; 
       </ReactMarkdown>
     </div>
   );
-}
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -269,25 +269,44 @@ export function useChefChat(chatId: string | null) {
     const ac = new AbortController();
     inflight.current = ac;
 
+    /**
+     * Stream updates (tokens, reasoning, tool and step events) arrive far faster than the screen can show them.
+     * They are queued and applied together about every 80 ms as one low-priority update, so typing, scrolling and
+     * opening a trace stay smooth. Anything that must land in order (errors, stop, the end) calls flushNow() first.
+     */
+    const queue: (() => void)[] = [];
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushNow = () => {
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = null;
+      const fns = queue.splice(0);
+      if (fns.length) startTransition(() => fns.forEach((f) => f()));
+    };
+    const later = (fn: () => void) => {
+      queue.push(fn);
+      if (!flushTimer) flushTimer = setTimeout(flushNow, 80);
+    };
+
     /** Upsert a step; its start time is the first time it was seen running, so its timer never restarts. */
     const setStep = (step: Step) =>
-      setTraces((t) => {
+      later(() => setTraces((t) => {
         const steps = t[id] ?? [];
         const i = steps.findIndex((s) => s.id === step.id);
         const next = { ...(i === -1 ? { startedAt: Date.now() } : steps[i]), ...step };
         return { ...t, [id]: i === -1 ? [...steps, next] : steps.map((s, j) => (j === i ? next : s)) };
-      });
+      }));
     /** Add a block, or update the one with the same kind and id. `merge` can build on the old one (reasoning text grows). */
     const putBlock = (next: Block, merge?: (old: Block) => Block) =>
-      setBlocks((all) => {
+      later(() => setBlocks((all) => {
         const list = all[id] ?? [];
         const i = list.findIndex((b) => b.kind === next.kind && b.id === next.id);
         return {
           ...all,
           [id]: i === -1 ? [...list, next] : list.map((b, j) => (j === i ? (merge ? merge(b) : next) : b)),
         };
-      });
+      }));
     const fail = (message: string, detail?: string) => {
+      flushNow();
       setTraces(({ [id]: _drop, ...rest }) => rest);
       setBlocks(({ [id]: _gone, ...rest }) => rest);
       // the same message goes into the chat itself, under the question, with a Retry button
@@ -301,6 +320,7 @@ export function useChefChat(chatId: string | null) {
     };
     /** After Stop: nothing is left spinning. */
     const markStopped = () => {
+      flushNow();
       setTraces((t) => ({
         ...t,
         [id]: (t[id] ?? []).map((s) =>
@@ -439,16 +459,18 @@ export function useChefChat(chatId: string | null) {
             putBlock({ kind: "runs", ...p });
           }
           if (event === "message")
-            setLocal((l) => [
-              ...l.filter((m) => m.id !== (payload as ChatMsg).id),
-              payload as ChatMsg,
-            ]);
+            later(() =>
+              setLocal((l) => [
+                ...l.filter((m) => m.id !== (payload as ChatMsg).id),
+                payload as ChatMsg,
+              ]),
+            );
           if (event === "token") {
             const { id: replyId, text: chunkText } = payload as {
               id: string;
               text: string;
             };
-            setLocal((l) =>
+            later(() => setLocal((l) =>
               l.some((m) => m.id === replyId)
                 ? l.map((m) =>
                     m.id === replyId ? { ...m, text: m.text + chunkText } : m,
@@ -463,7 +485,7 @@ export function useChefChat(chatId: string | null) {
                       createdAt: Date.now(),
                     },
                   ],
-            );
+            ));
           }
           if (event === "error") {
             const p = payload as { message?: string; detail?: string };
@@ -475,6 +497,7 @@ export function useChefChat(chatId: string | null) {
       if (ac.signal.aborted) markStopped();
       else fail("Connection lost. Please try again.");
     } finally {
+      flushNow();
       if (!handedOff) {
         if (inflight.current === ac) inflight.current = null;
         setBusy(false);
@@ -603,7 +626,7 @@ function StepTrace({ steps, pending, phase, children }: { steps: Step[]; pending
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
-    const iv = setInterval(() => setTick(Date.now()), 100);
+    const iv = setInterval(() => setTick(Date.now()), 250);
     return () => clearInterval(iv);
   }, [running]);
   // One tree for the whole turn (running and done), so nothing remounts when the answer lands. Open while it works and
@@ -815,9 +838,7 @@ export function ChefMessages({
   // checking / reasoning and nothing said back yet
   const waiting = busy && last?.role === "user";
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, traces, blocks, waiting]);
+  useFollowBottom(end, [messages, traces, blocks, waiting]);
 
   /** The user message each reply answers. */
   const askedBy = useMemo(() => {
@@ -918,4 +939,50 @@ export function ChefMessages({
       <div ref={end} />
     </div>
   );
+}
+
+
+/**
+ * Keeps the newest text in view while the chef types: eases toward the bottom a little each frame (so it glides
+ * instead of jumping on every token) and lets go the moment the user scrolls up to read.
+ */
+function useFollowBottom(end: React.RefObject<HTMLDivElement | null>, deps: unknown[]) {
+  const state = useRef({ raf: 0, stuck: true, el: null as HTMLElement | null, lastTop: 0 });
+  useEffect(() => {
+    const st = state.current;
+    let el: HTMLElement | null = end.current?.parentElement ?? null;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    st.el = el;
+    if (!el) return;
+    st.lastTop = el.scrollTop;
+    const onScroll = () => {
+      const up = el.scrollTop < st.lastTop - 2;
+      st.lastTop = el.scrollTop;
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (up && gap > 80) st.stuck = false;
+      else if (gap < 40) st.stuck = true;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [end]);
+  useEffect(() => {
+    const st = state.current;
+    const el = st.el;
+    if (!el || !st.stuck || st.raf) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = () => {
+      const target = el.scrollHeight - el.clientHeight;
+      const gap = target - el.scrollTop;
+      if (!st.stuck || gap < 1) {
+        st.raf = 0;
+        return;
+      }
+      el.scrollTop += reduce ? gap : Math.max(0.6, gap * 0.09);
+      st.lastTop = el.scrollTop;
+      st.raf = requestAnimationFrame(step);
+    };
+    st.raf = requestAnimationFrame(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  useEffect(() => () => cancelAnimationFrame(state.current.raf), []);
 }

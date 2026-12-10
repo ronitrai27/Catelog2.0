@@ -29,6 +29,10 @@ import {
   MoreIso,
   RunsIso,
   PipelineIso,
+  WalletIso,
+  TransactionsIso,
+  CreatorIso,
+  ApprovalsIso,
 } from "@/components/sidebar-iso-icons";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -50,11 +54,11 @@ import {
 } from "@/modules/space/components/use-pending-approvals";
 
 /** Collapsed by default under "More". */
-const MORE_LINKS = [
-  { label: "Wallet", href: "/space/wallet" },
-  { label: "Transactions", href: "/space/transactions" },
-  { label: "Creator space", href: "/space/creator" },
-  { label: "Agents approval", href: "/space/approvals" },
+const MORE_LINKS: { label: string; href: string; icon: typeof HomeIso }[] = [
+  { label: "Wallet", href: "/space/wallet", icon: WalletIso },
+  { label: "Transactions", href: "/space/transactions", icon: TransactionsIso },
+  { label: "Creator space", href: "/space/creator", icon: CreatorIso },
+  { label: "Agents approval", href: "/space/approvals", icon: ApprovalsIso },
 ];
 
 /** Shared classes for the isometric nav icons (expanded + collapsed rail). */
@@ -213,6 +217,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </span>
             <span className="truncate">Catelog MCP</span>
           </Link>
+          {/* collapsed rail: the MCP link as a single icon */}
+          <Link
+            href="/space/connect"
+            title="Catelog MCP"
+            aria-label="Catelog MCP"
+            className="hidden size-9 items-center justify-center self-center rounded-lg border border-neutral-200 bg-white shadow-2xs hover:border-neutral-300 group-data-[collapsible=icon]:flex dark:bg-white"
+          >
+            <Image src="/mcp.svg" alt="" width={18} height={18} className="size-[18px]" />
+          </Link>
 
           <SidebarGroup className="p-0 mt-4">
             <SidebarMenu className="gap-0.5">
@@ -262,7 +275,28 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 );
               })}
 
-              <SidebarMenuItem>
+              {/* collapsed rail: More is replaced by its own links, as icons */}
+              {MORE_LINKS.map(({ label, href, icon: Icon }) => {
+                const active = pathname === href || pathname.startsWith(`${href}/`);
+                return (
+                  <SidebarMenuItem key={`rail-${href}`} className="hidden group-data-[collapsible=icon]:block">
+                    <SidebarMenuButton
+                      isActive={active}
+                      tooltip={label}
+                      render={<Link href={href} />}
+                      className="h-9 gap-2.5 rounded-lg px-3 text-black hover:bg-black/5 hover:text-black data-active:bg-black/[0.07] dark:text-white dark:hover:bg-white/10"
+                    >
+                      <Icon className={ISO_ICON} />
+                      <span>{label}</span>
+                      {href === "/space/approvals" && pendingApprovals > 0 && (
+                        <span className="absolute right-1 top-1 size-2 rounded-full bg-red-500" />
+                      )}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+
+              <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
                 <SidebarMenuButton
                   tooltip="More"
                   aria-expanded={moreOpen}
