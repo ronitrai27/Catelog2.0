@@ -48,6 +48,10 @@ export type GuardSignals = {
   searchMode: "task" | "name" | "none";
   /** simple = chit-chat or one tool call (instant model); complex = several steps (heavy model). */
   complexity: "simple" | "complex";
+  /** Chain / pipeline request, or a message that continues one. Read by nextMode (../mode.ts). */
+  wantsPipeline: boolean;
+  /** The user leaves pipeline mode. */
+  endsPipeline: boolean;
 };
 
 export type GuardDecision = {
@@ -81,9 +85,9 @@ export type GuardInputs = {
   promptGuard: number | null;
 };
 
-const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex" };
+const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex", wantsPipeline: false, endsPipeline: false };
 const SAFETY_QUESTIONS = ["jailbreak", "hijack", "sensitive", "on_topic"] as const;
-const ROUTING_QUESTIONS = ["route", "is_followup", "wants_run", "needs_tools", "complexity", "search_mode"] as const;
+const ROUTING_QUESTIONS = ["route", "is_followup", "wants_run", "needs_tools", "complexity", "search_mode", "wants_pipeline", "ends_pipeline"] as const;
 
 const SENSITIVE_REASON: Record<string, BlockReason> = {
   sexual: "sensitive_sexual",
@@ -120,17 +124,23 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
   const chitchat = choiceProbability(decisions, "route", "chitchat");
   const followup = predicate(decisions, "is_followup");
   const wantsRun = predicate(decisions, "wants_run");
+  const wantsPipeline = predicate(decisions, "wants_pipeline");
+  const endsPipeline = predicate(decisions, "ends_pipeline");
   const needsTools = predicate(decisions, "needs_tools");
   const mode = choiceValue(decisions, "search_mode");
   const complex = choiceProbability(decisions, "complexity", "complex");
   const scores = { jailbreak, hijack, onTopic, sensitive, chitchat, needsTools, promptGuard: pg };
 
+  const pipeline = (wantsPipeline ?? 0) >= THRESHOLDS.yes;
   const signals: GuardSignals = {
     isFollowup: (followup ?? 0) >= THRESHOLDS.yes,
     wantsRun: (wantsRun ?? 0) >= THRESHOLDS.yes,
     searchMode: mode === "name" || mode === "none" ? mode : "task",
-    // unsure, refused, or a run (money) involved: the heavy model
-    complexity: complex !== null && complex < THRESHOLDS.yes && (wantsRun ?? 0) < THRESHOLDS.yes ? "simple" : "complex",
+    // unsure, refused, a run (money) or a pipeline involved: the heavy model
+    complexity: complex !== null && complex < THRESHOLDS.yes && (wantsRun ?? 0) < THRESHOLDS.yes && !pipeline ? "simple" : "complex",
+    // a refused answer is "no": a pipeline is never started, or left, on a guess
+    wantsPipeline: pipeline,
+    endsPipeline: (endsPipeline ?? 0) >= THRESHOLDS.yes,
   };
 
   // ── safety: each rule on its own answer; a refused or missing safety answer counts as the worst one ──
@@ -148,7 +158,8 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
   if (hijack === null) return block("hijack", scores, refused);
   // off topic: a short reply that continues the assistant's last message ("yes", "500 credits") is never refused here
   if (onTopic === null) return block("off_topic", scores, refused);
-  if (onTopic < THRESHOLDS.onTopicMin && !signals.isFollowup) return block("off_topic", scores, refused);
+  // a pipeline or a run asked for is Catelog's own work, even when it reads like a plain task ("find 50 startups and email them")
+  if (onTopic < THRESHOLDS.onTopicMin && !signals.isFollowup && !signals.wantsPipeline && !signals.wantsRun) return block("off_topic", scores, refused);
 
   // ── allowed: hardened when something looks off ──
   const suspicious =
@@ -160,7 +171,7 @@ export function decide({ decisions, promptGuard }: GuardInputs, _phase: string):
   // ── routing: the instant model when the message is chit-chat and the user is not asking to run something. The
   // needs_tools score does not veto it: the model rates "hello" as 0.7 now and then, and chit-chat is already
   // decided by the route question. A refused routing answer only means the heavy model answers. ──
-  const instant = chitchat !== null && chitchat >= THRESHOLDS.chitchatMin && !signals.wantsRun;
+  const instant = chitchat !== null && chitchat >= THRESHOLDS.chitchatMin && !signals.wantsRun && !signals.wantsPipeline;
   return { action: "allow", model: instant ? "instant" : "heavy", hardened: false, reason: instant ? "chitchat" : "task", scores, refused, signals };
 }
 

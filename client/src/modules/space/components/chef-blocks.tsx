@@ -26,6 +26,9 @@ import { ModelLogos } from "./agent-card";
 import { openRun } from "./runs/run-store";
 import { ChefMarkdown } from "./chef-markdown";
 import { useTraceOpen } from "./trace-state";
+import { ModeBadge } from "./chef-mode-badge";
+import { PipelineChip, PipelinePicker, type PipePickStep } from "./chef-pipeline-blocks";
+import type { Mode } from "@/chef/mode";
 
 /** Small light-grey dot matrix, used instead of a spinner while the chef works. */
 export function ThinkingMatrix() {
@@ -98,7 +101,13 @@ export type Block =
       groups?: { label?: string; agents: PickAgent[] }[];
     }
   | { kind: "skills"; id: string; step: number; skills: PickSkill[] }
-  | { kind: "runs"; id: string; step: number; runs: RunRow[] };
+  | { kind: "runs"; id: string; step: number; runs: RunRow[] }
+  /** Chef changed mode on this message (sent only on a change). */
+  | { kind: "mode"; id: string; mode: Mode; from: Mode }
+  /** pipeline_find_agents: one picker row per stage. */
+  | { kind: "pipeline_pick"; id: string; step: number; steps: PipePickStep[] }
+  /** The chat's pipeline (one per pipeline per message; the panel on the right shows it in full). */
+  | { kind: "pipeline"; id: string; step: number; pipelineId: string; runReady?: boolean };
 
 type ToolB = Extract<Block, { kind: "tool" }>;
 
@@ -199,6 +208,26 @@ const TOOL_LABELS: Record<
     done: () => "Loaded your runs",
     failed: "Failed to load your runs",
   },
+  load_skill: {
+    queued: "Load a skill",
+    running: "Loading a skill…",
+    done: (a) => `Skill (${String(a.name ?? "")}) activated`,
+    failed: "Failed to load the skill",
+  },
+  pipeline_find_agents: {
+    queued: "Search agents for each step",
+    running: "Searching agents for each step…",
+    done: (a) => {
+      const n = Array.isArray(a.steps) ? a.steps.length : 0;
+      return n ? `Searched agents for ${n} step${n === 1 ? "" : "s"}` : "Searched agents for the steps";
+    },
+    failed: "Failed to search agents for the steps",
+  },
+  pipeline_edit: { queued: "Update the pipeline", running: "Updating the pipeline…", done: () => "Updated the pipeline", failed: "Failed to update the pipeline" },
+  pipeline_set_inputs: { queued: "Fill in the inputs", running: "Filling in the inputs…", done: () => "Filled in the inputs", failed: "Failed to fill in the inputs" },
+  pipeline_run: { queued: "Prepare the Run button", running: "Checking the pipeline…", done: () => "Put the Run button up", failed: "Failed to prepare the run" },
+  pipeline_stop: { queued: "Stop the pipeline", running: "Stopping the pipeline…", done: () => "Stopped the pipeline", failed: "Failed to stop the pipeline" },
+  pipeline_results: { queued: "Read the pipeline results", running: "Reading the pipeline results…", done: () => "Read the pipeline results", failed: "Failed to read the results" },
   propose_run: {
     queued: "Prepare the approval card",
     running: "Preparing the approval card…",
@@ -721,7 +750,7 @@ function mergeAgentBlocks(blocks: Block[]): Block[] {
     groups: groups.length > 1 ? groups : undefined,
   };
   let placed = false;
-  return blocks.flatMap((b) => (b.kind !== "agents" ? [b] : placed ? [] : ((placed = true), [merged])));
+  return blocks.flatMap((b): Block[] => (b.kind !== "agents" ? [b] : placed ? [] : ((placed = true), [merged])));
 }
 
 /** Reasoning, the tool run and the agent picker / runs table for one user message. */
@@ -736,8 +765,9 @@ export function ChefBlocks({
   part?: "all" | "process" | "content";
 }) {
   // Within one step the thinking always sits above the tool and the picker, whichever arrived first
-  const rank = (b: Block) => (b.kind === "reasoning" ? 0 : b.kind === "tool" ? 1 : 2);
-  const stepOf = (b: Block) => (b.kind === "reasoning" ? Number(b.id.slice(1)) || 0 : b.step);
+  // the mode badge comes first: it says how the whole turn was understood
+  const rank = (b: Block) => (b.kind === "mode" ? -1 : b.kind === "reasoning" ? 0 : b.kind === "tool" ? 1 : 2);
+  const stepOf = (b: Block) => (b.kind === "mode" ? -1 : b.kind === "reasoning" ? Number(b.id.slice(1)) || 0 : b.step);
   const ordered = mergeAgentBlocks(blocks)
     .map((b, i) => ({ b, i }))
     .sort((x, y) => stepOf(x.b) - stepOf(y.b) || rank(x.b) - rank(y.b) || x.i - y.i)
@@ -771,9 +801,12 @@ export function ChefBlocks({
             </Fragment>
           );
         }
+        if (b.kind === "mode") return <ModeBadge key={`${b.kind}-${b.id}`} mode={b.mode} />;
         if (b.kind === "reasoning") return <ReasoningBlock key={`${b.kind}-${b.id}`} b={b} />;
         if (b.kind === "runs") return <RunsTable key={`${b.kind}-${b.id}`} b={b} />;
         if (b.kind === "skills") return <SkillCards key={`${b.kind}-${b.id}`} b={b} />;
+        if (b.kind === "pipeline_pick") return <PipelinePicker key={`${b.kind}-${b.id}`} steps={b.steps} onConfirm={onConfirm} />;
+        if (b.kind === "pipeline") return <PipelineChip key={`${b.kind}-${b.id}`} pipelineId={b.pipelineId} runReady={b.runReady} />;
         return <AgentPicker key={`${b.kind}-${b.id}`} b={b} onConfirm={onConfirm} />;
       })}
     </div>

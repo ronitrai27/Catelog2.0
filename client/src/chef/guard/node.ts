@@ -1,6 +1,8 @@
 import type { GraphNode } from "@langchain/langgraph";
 import { AIMessage } from "@langchain/core/messages";
 import { ChefGraphState } from "../state";
+import { nextMode, type Mode } from "../mode";
+import { PIPELINE_SKILL, preloadMessages } from "../skills";
 import { askDecisions, DecisionsError } from "./decisions";
 import { promptGuardScore, PromptGuardError } from "./prompt-guard";
 import { GUARD_QUESTIONS, guardInput } from "./questions";
@@ -46,7 +48,7 @@ export type ClassifierResults = {
 };
 
 /** Both classifiers side by side, each with its own timeout. The route starts this before the graph runs. */
-export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = []): Promise<ClassifierResults> {
+export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = [], mode: Mode = "chef"): Promise<ClassifierResults> {
   const timed = async <T>(p: Promise<T>): Promise<Timed<T>> => {
     const t = Date.now();
     try {
@@ -58,7 +60,7 @@ export function runClassifiers(text: string, lastAssistant: string, phase: strin
   return Promise.all([
     timed(
       (async () => {
-        const input = guardInput(text, lastAssistant, phase, shownAgents);
+        const input = guardInput(text, lastAssistant, phase, shownAgents, mode);
         try {
           return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardTimeoutMs });
         } catch {
@@ -87,7 +89,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   // usually already started by the route while the thread was loading; otherwise start it now
   const early = chefRequest.getStore()?.preGuard;
   const shown = (state.shownAgents?.agents ?? []).map((a) => a.name);
-  const { decR, pgR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown));
+  const { decR, pgR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown, state.mode ?? "chef"));
   const dec = decR.ok ? ({ status: "fulfilled", value: decR.value } as const) : ({ status: "rejected", reason: new Error(decR.error) } as const);
   const pg = pgR.ok ? ({ status: "fulfilled", value: pgR.value } as const) : ({ status: "rejected", reason: new Error(pgR.error) } as const);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
@@ -96,6 +98,14 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const d = decide({ decisions, promptGuard }, state.phase);
   const store = chefRequest.getStore();
   if (store) store.signals = d.signals;
+  // the mode for this turn: a refused turn changes nothing; otherwise code decides from the guard's answers
+  const before: Mode = state.mode ?? "chef"; // threads saved before modes existed have none
+  const mode = d.action === "block" ? before : nextMode(before, d.signals);
+  const modeChanged = mode !== before;
+  if (store) {
+    store.mode = mode;
+    store.turn.modeChanged = modeChanged;
+  }
   // tell the speculative instant model at once, so it can stop if this turn is not chit-chat
   store?.gate?.settle(d.action === "block" ? "drop" : d.model);
 
@@ -119,6 +129,20 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
       timeoutMs: CFG.guardTimeoutMs,
     },
   });
+  // sent after the verdict, and only on a change: the UI shows "Cooking mode activated"
+  if (modeChanged) store?.emit?.({ t: "mode", id: "mode", mode, from: before });
+
+  // The mode carries the pipeline skill. Entering: the skill is loaded right here (written into the history as a
+  // load_skill exchange, so no extra model call), which binds its tools. Leaving: its tools are put away.
+  const loaded = state.skills ?? [];
+  let skillUpdate: { skills?: string[]; messages?: ReturnType<typeof preloadMessages> } = {};
+  if (modeChanged && mode === "pipeline" && !loaded.includes(PIPELINE_SKILL)) {
+    const callId = `skill-${(store?.turnId ?? String(Date.now())).slice(0, 40)}`;
+    skillUpdate = { skills: [...loaded, PIPELINE_SKILL], messages: preloadMessages(PIPELINE_SKILL, callId) };
+    store?.emit?.({ t: "tool", id: callId, step: 0, name: "load_skill", status: "done", args: { name: PIPELINE_SKILL }, output: "Loaded the pipeline-creation skill.", attempt: 1, maxAttempts: 1, durationMs: 0 });
+  } else if (modeChanged && mode === "chef" && loaded.includes(PIPELINE_SKILL)) {
+    skillUpdate = { skills: loaded.filter((x) => x !== PIPELINE_SKILL) };
+  }
   // Console: the input guardrails result, one line.
   const n = (v: number | null | undefined) => (v === null || v === undefined ? "–" : v > 0 && v < 0.01 ? v.toFixed(3) : String(Math.round(v * 100) / 100));
   const sc = d.scores;
@@ -128,13 +152,16 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
     `🛡️ ${state.chatId.slice(0, 8)} ${d.action === "block" ? `⛔ BLOCK ${d.reason}` : `✅ ALLOW → ${d.model}${d.hardened ? " 🔒" : ""} (${d.reason})`}` +
       ` │ jailbreak ${n(sc?.jailbreak)} · hijack ${n(sc?.hijack)} · topic ${n(sc?.onTopic)} · sensitive ${n(sc?.sensitive)}` +
       ` │ chat ${n(sc?.chitchat)} · tools ${n(sc?.needsTools)} · pg ${n(sc?.promptGuard)}` +
+      ` │ mode ${modeChanged ? `${before}→${mode}` : mode}` +
       ` │ 🧭 ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`} 🕵️ ${pgR.ok ? `${pgR.ms}ms` : `✗ ${pgR.error}`}` +
       (d.refused?.length ? ` │ ❔ refused ${d.refused.join(",")}` : ""),
   );
 
   return {
+    ...skillUpdate,
     blocked: d.action === "block",
     blockReason: d.action === "block" ? d.reason : "",
+    mode,
     modelKind: d.model,
     hardened: d.hardened,
     guards: [

@@ -27,6 +27,7 @@ import {
   CodeBlockTitle,
 } from "@/components/ui/code-block";
 import { ChefBlocks, ThinkingMatrix, type Block } from "./chef-blocks";
+import { PixelStatus, type ChefPhase } from "./chef-pixel-status";
 import { TraceScope, useTraceOpen } from "./trace-state";
 import { ChefMarkdown } from "./chef-markdown";
 import { Tip } from "./tip";
@@ -420,6 +421,19 @@ export function useChefChat(chatId: string | null) {
             const p = payload as Omit<Extract<Block, { kind: "skills" }>, "kind">;
             putBlock({ kind: "skills", ...p });
           }
+          if (event === "mode") {
+            const p = payload as Omit<Extract<Block, { kind: "mode" }>, "kind">;
+            putBlock({ kind: "mode", ...p });
+          }
+          if (event === "pipeline_pick") {
+            const p = payload as Omit<Extract<Block, { kind: "pipeline_pick" }>, "kind">;
+            putBlock({ kind: "pipeline_pick", ...p });
+          }
+          if (event === "pipeline") {
+            const p = payload as Omit<Extract<Block, { kind: "pipeline" }>, "kind">;
+            // the same pipeline in one message is one chip: a later event (e.g. Run is ready) updates it
+            putBlock({ kind: "pipeline", ...p }, (old) => (old.kind === "pipeline" ? { ...old, ...p, runReady: old.runReady || p.runReady } : old));
+          }
           if (event === "runs") {
             const p = payload as Omit<Extract<Block, { kind: "runs" }>, "kind">;
             putBlock({ kind: "runs", ...p });
@@ -582,9 +596,10 @@ function StepLine({ s, tick }: { s: Step; tick: number }) {
 }
 
 /** Live steps while the chef works (each with its own real timer), folded into "Processed in N steps" when done. */
-function StepTrace({ steps, pending, children }: { steps: Step[]; pending: boolean; children?: ReactNode }) {
+function StepTrace({ steps, pending, phase, children }: { steps: Step[]; pending: boolean; phase?: ChefPhase | null; children?: ReactNode }) {
   const stepRunning = steps.some((s) => s.status === "running");
-  const running = stepRunning || pending;
+  // the turn is live until the chef is done answering, even when every step is already ticked (it may still be typing)
+  const running = stepRunning || pending || !!phase;
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -602,9 +617,13 @@ function StepTrace({ steps, pending, children }: { steps: Step[]; pending: boole
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine status={running ? "running" : failed ? "error" : undefined}>
-            <TraceIcon>{running ? <ThinkingMatrix /> : <Check />}</TraceIcon>
+            <TraceIcon>{phase ? <PixelStatus phase={phase} /> : running ? <ThinkingMatrix /> : <Check />}</TraceIcon>
             <TraceTitle>
-              {running ? (current?.label ?? "Working") : `Processed in ${steps.length} step${steps.length === 1 ? "" : "s"}`}
+              {running
+                ? phase && phase !== "thinking"
+                  ? PHASE_LABEL[phase]
+                  : (current?.label ?? (phase ? PHASE_LABEL[phase] : "Working"))
+                : `Processed in ${steps.length} step${steps.length === 1 ? "" : "s"}`}
             </TraceTitle>
             {!running && total > 0 && <TraceDescription>{fmtMs(total)}</TraceDescription>}
           </TraceLine>
@@ -723,6 +742,33 @@ function ReplyFooter({
   );
 }
 
+/**
+ * What the chef is doing on the current turn, for the live status icon (trace header and composer):
+ * building while a pipeline tool or a skill load runs, responding once reply text is streaming, thinking otherwise.
+ */
+export function chefPhase(messages: ChatMsg[], blocks: Record<string, Block[]>, busy: boolean): ChefPhase | null {
+  if (!busy) return null;
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  if (!lastUser) return "thinking";
+  // the tool running now decides the animation: search, read, or build
+  const live = (blocks[lastUser.id] ?? []).filter((b): b is Extract<Block, { kind: "tool" }> => b.kind === "tool" && (b.status === "running" || b.status === "queued"));
+  const has = (names: string[]) => live.some((b) => names.includes(b.name));
+  if (live.some((b) => (b.name.startsWith("pipeline_") && b.name !== "pipeline_find_agents" && b.name !== "pipeline_results") || b.name === "load_skill" || b.name === "propose_run")) return "building";
+  if (has(["find_agents", "find_skills", "pipeline_find_agents"])) return "searching";
+  if (has(["get_agent_details", "list_my_runs", "get_run_results", "pipeline_results"])) return "reading";
+  const last = messages.at(-1);
+  if (last && last.role === "assistant" && last.text.trim()) return "responding";
+  return "thinking";
+}
+
+const PHASE_LABEL: Record<ChefPhase, string> = {
+  thinking: "Thinking…",
+  searching: "Searching agents…",
+  reading: "Reading the details…",
+  building: "Building…",
+  responding: "Writing the reply…",
+};
+
 export function ChefMessages({
   chatId,
   messages,
@@ -736,7 +782,10 @@ export function ChefMessages({
   onAnswer,
   onRewind,
   rewindDisabled,
+  wide = false,
 }: {
+  /** Split view (pipeline panel open): use the whole column, no centred max width. */
+  wide?: boolean;
   chatId: string | null;
   /** Approve or deny on a run approval card. */
   onAnswer: (a: HitlAnswer) => Promise<boolean>;
@@ -758,6 +807,9 @@ export function ChefMessages({
   rewindDisabled?: boolean;
 }) {
   const last = messages.at(-1);
+  // the live status of the current turn, shown on its trace header even when the trace is folded
+  const phase = chefPhase(messages, blocks, busy);
+  const activeUserId = [...messages].reverse().find((m) => m.role === "user")?.id;
   /** This user's saved thumbs in this chat (messageId -> vote), so a reload shows them. */
   const votes = useQuery(api.chefFeedback.forChat, chatId ? { chatId } : "skip");
   // checking / reasoning and nothing said back yet
@@ -779,7 +831,7 @@ export function ChefMessages({
   }, [messages]);
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-1.5! px-1 pb-4 -mt-4!">
+    <div className={`flex w-full flex-col gap-1.5! px-1 pb-4 -mt-4! ${wide ? "" : "mx-auto max-w-4xl"}`}>
       {messages.map((m) =>
         m.role === "user" ? (
           <div key={m.id} className="flex flex-col gap-2!">
@@ -799,7 +851,7 @@ export function ChefMessages({
             {/* tools and thinking live under the "Processed in N steps" parent; pickers and tables stay below it */}
             {traces[m.id] ? (
               <TraceScope.Provider value={m.id}>
-                <StepTrace steps={traces[m.id]} pending={waiting && m.id === last?.id && !blocks[m.id]?.length}>
+                <StepTrace steps={traces[m.id]} pending={waiting && m.id === last?.id && !blocks[m.id]?.length} phase={m.id === activeUserId ? phase : null}>
                   {blocks[m.id]?.length ? <ChefBlocks blocks={blocks[m.id]} onConfirm={onSelectAgent} part="process" /> : null}
                 </StepTrace>
               </TraceScope.Provider>

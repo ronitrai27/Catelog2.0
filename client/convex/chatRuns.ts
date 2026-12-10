@@ -367,3 +367,48 @@ export async function announceRunEnd(ctx: MutationCtx, run: Doc<"runs">, outcome
     .first();
   if (chat) await ctx.db.patch(chat._id, { lastMessageAt: Math.max(chat.lastMessageAt, now) });
 }
+
+/**
+ * The pipeline twin of announceRunEnd: one "finished" note in the chat that started the pipeline, written once
+ * (keyed by pipeline run id). Step runs carry no chat id, so they never post notes of their own.
+ */
+export async function announcePipelineEnd(
+  ctx: MutationCtx,
+  p: Pick<Doc<"pipeline_runs">, "_id" | "userId" | "name" | "chatId" | "steps">,
+  outcome: "succeeded" | "failed" | "cancelled",
+  detail: { charged: number; error?: string },
+) {
+  if (!p.chatId) return;
+  const messageId = `pipe-end-${p._id}`;
+  const dup = await ctx.db
+    .query("chat_messages")
+    .withIndex("by_chat_message", (q) => q.eq("chatId", p.chatId!).eq("messageId", messageId))
+    .first();
+  if (dup) return;
+  const done = p.steps.filter((s) => s.status === "succeeded").length;
+  const total = p.steps.length;
+  const failedStep = p.steps.find((s) => s.status === "failed");
+  const paid = `${detail.charged} credits were charged (the rest of the hold is back in your wallet).`;
+  const text =
+    outcome === "succeeded"
+      ? `Pipeline **${p.name}** is done: all ${total} steps finished and ${paid}`
+      : outcome === "failed"
+        ? `Pipeline **${p.name}** stopped after ${done} of ${total} steps${failedStep ? ` (${failedStep.agentName} failed: ${failedStep.error ?? detail.error ?? "unknown error"})` : detail.error ? `: ${detail.error}` : ""}. ${paid}`
+        : `Pipeline **${p.name}** was stopped after ${done} of ${total} steps. ${paid}`;
+  const now = Date.now();
+  await ctx.db.insert("chat_messages", {
+    chatId: p.chatId,
+    userId: p.userId,
+    messageId,
+    role: "assistant",
+    kind: "run_done",
+    text,
+    createdAt: now,
+    ord: 0,
+  });
+  const chat = await ctx.db
+    .query("chats")
+    .withIndex("by_chatId", (q) => q.eq("chatId", p.chatId!))
+    .first();
+  if (chat) await ctx.db.patch(chat._id, { lastMessageAt: Math.max(chat.lastMessageAt, now) });
+}

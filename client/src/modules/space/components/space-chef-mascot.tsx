@@ -5,8 +5,11 @@ import { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChefBottomInput } from "./chef-bottom-input";
 import { useRouter } from "next/navigation";
-import { ChefMessages, useChefChat, type ChatMsg } from "./chef-chat";
+import { ChefMessages, chefPhase, useChefChat, type ChatMsg } from "./chef-chat";
 import { ChefChatActions } from "./chef-chat-actions";
+import { PipelinePanelContext } from "./chef-pipeline-context";
+import { usePipelineHost } from "./chef-pipeline-host";
+import { PipelineWorkbench } from "./pipeline/pipeline-workbench";
 // import {
 //   Tooltip,
 //   TooltipContent,
@@ -141,6 +144,10 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
     chatId ?? null,
   );
   const chat = useChefChat(activeChatId);
+  // the pipeline panel on the right (opens with Chef's pipeline card; collapses the sidebar while open)
+  const messageIds = chat.messages.map((m) => m.id);
+  const pipe = usePipelineHost(activeChatId, messageIds, chat.blocks);
+  const split = !!pipe.openId && !pipe.isMobile;
   const [prefill, setPrefill] = useState<{
     text: string;
     nonce: number;
@@ -284,12 +291,14 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
   };
 
   return (
-    <div className="relative w-full h-full flex flex-col select-none">
+    <PipelinePanelContext.Provider value={pipe.ctx}>
+    <div className="relative flex h-full w-full min-h-0 flex-row">
+    <div className="relative flex h-full min-w-[340px] flex-1 flex-col select-none">
       {sent && <ChefChatActions onClear={clearChat} />}
       <div className="flex-1 min-h-0 flex flex-col overflow-y-auto px-4 py-4 md:py-6 2xl:py-14 scrollbar-thin">
         <motion.div
           layout
-          className={`max-w-4xl 2xl:max-w-5xl w-full mx-auto flex flex-col items-center ${sent ? "mt-0 flex-1" : "my-auto"}`}
+          className={`w-full flex flex-col items-center ${split ? "" : "max-w-4xl 2xl:max-w-5xl mx-auto"} ${sent ? "mt-0 flex-1" : "my-auto"}`}
         >
           {/* Mascot & Heading */}
           <motion.div
@@ -429,6 +438,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
               onSelectAgent={sendMessage}
               onRewind={handleRewind}
               rewindDisabled={!!chat.openProposal}
+              wide={split}
             />
           )}
         </motion.div>
@@ -440,6 +450,8 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
           saving={chat.saving}
           onStop={chat.stop}
           prefill={prefill}
+          wide={split}
+          phase={chefPhase(chat.messages, chat.blocks, chat.busy)}
           lockedReason={
             chat.openProposal
               ? "Confirm or deny the agent run above to continue"
@@ -448,5 +460,30 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
         />
       )}
     </div>
+    {/* the pipeline panel: slides in from the right at 60% of the width; full screen on small screens */}
+    <AnimatePresence initial={false}>
+      {pipe.openId && (
+        <motion.aside
+          key="pipeline-panel"
+          initial={pipe.isMobile ? { opacity: 0, y: 24 } : { width: 0, opacity: 0 }}
+          animate={pipe.isMobile ? { opacity: 1, y: 0 } : { width: "60%", opacity: 1 }}
+          exit={pipe.isMobile ? { opacity: 0, y: 24 } : { width: 0, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 260, damping: 34, mass: 0.9 }}
+          className={
+            pipe.isMobile
+              ? "fixed inset-0 z-50 bg-background"
+              : "relative h-full min-w-0 overflow-hidden border-l border-border/80 dark:border-neutral-700/60"
+          }
+          aria-label="Pipeline"
+        >
+          {/* fixed inner width while the panel animates, so the canvas does not reflow every frame */}
+          <div className="h-full w-full md:min-w-[440px]">
+            <PipelineWorkbench pipelineId={pipe.openId} chatId={activeChatId} onClose={pipe.close} />
+          </div>
+        </motion.aside>
+      )}
+    </AnimatePresence>
+    </div>
+    </PipelinePanelContext.Provider>
   );
 }

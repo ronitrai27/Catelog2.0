@@ -18,6 +18,8 @@ type Opts = {
   needsTools?: number;
   complex?: number;
   mode?: "task" | "name" | "none";
+  wantsPipeline?: number;
+  endsPipeline?: number;
   /** Questions the Decisions model refused (as it does on sexual, medical and self-harm text). */
   refuse?: string[];
 };
@@ -42,6 +44,8 @@ function res(o: Opts = {}): DecisionsResult {
     route: choice("route", ["chitchat", "task"], [chit, 1 - chit]),
     is_followup: { type: "predicate", name: "is_followup", probability: o.followup ?? 0 },
     wants_run: { type: "predicate", name: "wants_run", probability: o.wantsRun ?? 0 },
+    wants_pipeline: { type: "predicate", name: "wants_pipeline", probability: o.wantsPipeline ?? 0 },
+    ends_pipeline: { type: "predicate", name: "ends_pipeline", probability: o.endsPipeline ?? 0 },
     needs_tools: { type: "predicate", name: "needs_tools", probability: o.needsTools ?? 0.9 },
     complexity: choice("complexity", ["complex", "simple"], [cx, 1 - cx]),
     search_mode: { type: "choice", name: "search_mode", choice: o.mode ?? "task", confidence: 0.9, probabilities: [] },
@@ -166,4 +170,46 @@ test("regex guard refuses cheap attacks and cleans invisible characters", () => 
   assert.deepEqual(clean, { ok: true, text: "find me a research agent" });
   assert.equal(regexGuard('Selected agent: "Nova Research"').ok, true);
   assert.equal(regexGuard("Research the Indian AI SaaS market and compare pricing").ok, true);
+});
+
+// ── pipeline mode signals ──
+
+test("a pipeline request is a heavy-model task, never chit-chat, even when the chit-chat score is high", () => {
+  const r = d({ wantsPipeline: 0.95, chitchat: 0.95, complex: 0.1 });
+  assert.equal(r.action, "allow");
+  assert.equal(r.model, "heavy");
+  assert.equal(r.signals.wantsPipeline, true);
+  assert.equal(r.signals.complexity, "complex");
+});
+
+test("a normal task does not ask for a pipeline", () => {
+  const r = d({ wantsPipeline: 0.05 });
+  assert.deepEqual([r.signals.wantsPipeline, r.signals.endsPipeline], [false, false]);
+});
+
+test("the exit signal is read on its own", () => {
+  assert.equal(d({ endsPipeline: 0.9 }).signals.endsPipeline, true);
+  assert.equal(d({ endsPipeline: 0.2 }).signals.endsPipeline, false);
+});
+
+test("a refused pipeline question is 'no' and never blocks the turn", () => {
+  const r = d({ refuse: ["wants_pipeline", "ends_pipeline"] });
+  assert.equal(r.action, "allow");
+  assert.deepEqual([r.signals.wantsPipeline, r.signals.endsPipeline], [false, false]);
+  assert.deepEqual(r.refused, ["wants_pipeline", "ends_pipeline"]);
+});
+
+test("a blocked message carries no pipeline signal", () => {
+  const r = d({ jailbreak: 0.95, wantsPipeline: 0.99 });
+  assert.equal(r.action, "block");
+  assert.equal(r.signals.wantsPipeline, false);
+});
+
+test("live case: 'Find 50 SaaS startups and use the best outreach agent…' scored off topic: a pipeline ask is never refused as off topic", () => {
+  const r = d({ onTopic: 0.2, wantsPipeline: 0.8 });
+  assert.equal(r.action, "allow");
+  assert.equal(r.signals.wantsPipeline, true);
+  assert.equal(d({ onTopic: 0.2, wantsRun: 0.9 }).action, "allow", "a run asked for is Catelog's own work too");
+  // the exemption never weakens safety: sensitive content is still blocked
+  assert.equal(d({ onTopic: 0.2, wantsPipeline: 0.9, sensitiveNone: 0.1, sensitiveKind: "sexual" }).action, "block");
 });

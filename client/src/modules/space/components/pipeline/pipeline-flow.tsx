@@ -103,7 +103,7 @@ export function PipelineFlow({
   );
 }
 
-function IsoInputIcon({ className }: { className?: string }) {
+export function IsoInputIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
       <defs>

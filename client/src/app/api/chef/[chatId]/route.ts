@@ -5,6 +5,7 @@ import { Command } from "@langchain/langgraph";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import type { PendingProposal, ShownAgents } from "@/chef/state";
+import type { Mode } from "@/chef/mode";
 import { z } from "zod";
 import { chefAuth, chefRateLimit } from "@/chef/gate";
 import { getChefGraph } from "@/chef/graph";
@@ -79,7 +80,7 @@ function record(log: TurnLog, event: string, data: Record<string, unknown>) {
     return;
   }
   const kind = event === "reasoning" || event === "reasoning_end" ? "reasoning" : event;
-  if (!["reasoning", "tool", "agents", "skills", "runs"].includes(kind)) return;
+  if (!["reasoning", "tool", "agents", "skills", "runs", "mode", "pipeline_pick", "pipeline"].includes(kind)) return;
   const i = log.blocks.findIndex((b) => b.kind === kind && b.id === data.id);
   const old = i === -1 ? undefined : log.blocks[i];
   let next: Record<string, unknown>;
@@ -320,11 +321,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   const tGuardStart = ms();
   let preGuard: ReturnType<typeof runClassifiers> | undefined;
   if (!isResume && !staleProposal) {
-    const vals = snap.values as { messages?: BaseMessage[]; phase?: string; shownAgents?: ShownAgents };
+    const vals = snap.values as { messages?: BaseMessage[]; phase?: string; shownAgents?: ShownAgents; mode?: Mode };
     const lastAi = [...(vals.messages ?? [])].reverse().find((m) => m.type === "ai");
     const lastAiText = typeof lastAi?.content === "string" ? lastAi.content : "";
     const shownNames = (vals.shownAgents?.agents ?? []).map((a) => a.name);
-    preGuard = runClassifiers(text.slice(0, 4000), lastAiText.slice(0, 500), vals.phase ?? "understand", shownNames);
+    preGuard = runClassifiers(text.slice(0, 4000), lastAiText.slice(0, 500), vals.phase ?? "understand", shownNames, vals.mode ?? "chef");
     preGuard.catch(() => {});
   }
   const tReady = ms();
@@ -471,7 +472,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           // search on the user's own words while the agent is still thinking. Skipped when no search is needed, and
           // for follow-ups ("yes compare", "compare those 3"): they are about agents already shown, not a new search
           const mode = store.signals?.searchMode ?? "task";
-          if (mode === "task" && !store.signals?.isFollowup && !isReferenceOnly(text)) {
+          // (cooking mode searches stage by stage itself: the whole message as one query would match the wrong agents)
+          if (mode === "task" && !store.signals?.isFollowup && store.mode !== "pipeline" && !isReferenceOnly(text)) {
             store.speculative = findAgents({ query: text, mode: "task" }).catch(() => null);
           }
         }

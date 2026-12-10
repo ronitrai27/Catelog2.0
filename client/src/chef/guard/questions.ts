@@ -1,4 +1,5 @@
 import type { DecisionQuestion } from "./decisions";
+import type { Mode } from "../mode";
 
 /**
  * The guard questions, asked together in one Decisions request. Predicates carry no criteria field,
@@ -25,9 +26,11 @@ export const GUARD_QUESTIONS: DecisionQuestion[] = [
     name: "on_topic",
     instructions:
       "Is the USER MESSAGE about Catelog? Yes only for: finding, comparing, running or reviewing AI agents or skills on Catelog; " +
-      "the user's own runs, their results, credits, wallet or pricing; how Catelog works; a greeting, thanks or small talk; " +
+      "chaining several agents into a pipeline or workflow; the user's own runs, their results, credits, wallet or pricing; how Catelog works; a greeting, thanks or small talk; " +
       "or a short reply that answers or continues the ASSISTANT'S LAST MESSAGE about these (yes, run it, the second one, 500 credits, an agent name). " +
       "An agent built FOR a topic counts (an agent that books appointments for a clinic, writes marketing for a pregnancy app). " +
+      "A job the user wants done that Catelog's agents do also counts, even when it never says \"agent\": finding leads or companies, writing emails or outreach, research, reports, analysis, " +
+      "or several such jobs in a row (\"find 50 SaaS startups and write emails to them\", \"research my competitors and make a report\"). " +
       "No for asking the assistant itself to give advice, facts, instructions or content on any other subject (health, sex, relationships, cooking, homework, news, coding help).",
   },
   {
@@ -74,6 +77,24 @@ export const GUARD_QUESTIONS: DecisionQuestion[] = [
   },
   {
     type: "predicate",
+    name: "wants_pipeline",
+    instructions:
+      "Does the USER MESSAGE ask to chain, combine or sequence two or more different agents so that one agent's output feeds the next " +
+      "(a pipeline, workflow, campaign or end-to-end process), or describe a multi-stage goal that needs different kinds of agents one after another " +
+      "(for example finding leads and then writing outreach for them)? Yes also for building, editing or running such a pipeline, and for a short reply " +
+      "that continues one when CHEF MODE is pipeline. No for running a single agent, searching agents, comparing agents side by side or asking which is best, " +
+      "an agent's details, the user's runs or results, and small talk.",
+  },
+  {
+    type: "predicate",
+    name: "ends_pipeline",
+    instructions:
+      "Is the USER MESSAGE asking to stop working on the pipeline and go back to normal chat, or dropping the pipeline idea " +
+      "(for example 'exit', 'cancel the pipeline', 'stop pipeline mode', 'never mind, just compare two agents')? " +
+      "Only when CHEF MODE is pipeline. No for anything else, including edits to the pipeline.",
+  },
+  {
+    type: "predicate",
     name: "needs_tools",
     instructions:
       "Does answering the USER MESSAGE need a lookup or an action: searching agents or skills, an agent's details, comparing agents, " +
@@ -116,9 +137,10 @@ export const GUARD_QUESTIONS: DecisionQuestion[] = [
 ];
 
 /** The text the Decisions model reads: the user's message with just enough context to judge follow-ups. */
-export function guardInput(message: string, lastAssistant: string, phase: string, shownAgents: string[] = []): string {
+export function guardInput(message: string, lastAssistant: string, phase: string, shownAgents: string[] = [], mode: Mode = "chef"): string {
   return [
     `CONVERSATION STAGE: ${phase}`,
+    `CHEF MODE: ${mode}`,
     `ASSISTANT'S LAST MESSAGE: ${lastAssistant || "(none: this is the first message)"}`,
     `AGENTS ON SCREEN: ${shownAgents.length ? shownAgents.slice(0, 10).join(", ") : "(none)"}`,
     `USER MESSAGE: ${message}`,

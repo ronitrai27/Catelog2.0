@@ -6,6 +6,8 @@ import { ProposeRunArgs, proposeRun, type Proposal } from "./propose-run";
 import { GetRunResultsArgs, getRunResults } from "./get-run-results";
 import { ListMyRunsArgs, listMyRuns, type MyRun } from "./list-my-runs";
 import { isTransientResult } from "./transient";
+import { LoadSkillArgs, loadSkill } from "./load-skill";
+import { PIPELINE_RUNNERS, PIPELINE_TOOL_LIST, type PickStep } from "./pipeline";
 import { CFG } from "../config";
 
 /**
@@ -72,6 +74,20 @@ export const getRunResultsTool = tool(async (args) => (await getRunResults(args)
 
 export const CHEF_TOOLS = [findAgentsTool, findSkillsTool, getAgentDetailsTool, proposeRunTool, listMyRunsTool, getRunResultsTool];
 
+export const loadSkillTool = tool(async (args) => (await loadSkill(args)).text, {
+  name: "load_skill",
+  description:
+    "Load one of your skills (listed in your instructions under Skills): returns its step-by-step instructions and unlocks its tools for the rest of the conversation. " +
+    "Call it FIRST when the user's request matches a skill's description.",
+  schema: LoadSkillArgs,
+});
+
+/**
+ * Everything the agent is built with. Chef's six tools and load_skill are always bound; a skill's own tools
+ * (pipeline_*) are bound only once that skill is loaded (see chef/skills).
+ */
+export const ALL_TOOLS = [...CHEF_TOOLS, loadSkillTool, ...PIPELINE_TOOL_LIST];
+
 /** How long each tool may take per attempt, and how many retries it gets (timeouts and temporary errors only). */
 // Limits come from the environment (CHEF_TOOL_TIMEOUT_MS, CHEF_TOOL_RETRIES); override one tool here only if it must differ.
 const DEFAULT_POLICY = { timeoutMs: CFG.toolTimeoutMs, retries: CFG.toolRetries };
@@ -83,6 +99,14 @@ export const TOOL_POLICY: Record<string, { timeoutMs: number; retries: number }>
   get_run_results: DEFAULT_POLICY,
   // same proposal id on the retry, so a slow first attempt can't create a second card
   propose_run: DEFAULT_POLICY,
+  load_skill: { timeoutMs: CFG.toolTimeoutMs, retries: 0 }, // a file read: nothing temporary to retry
+  pipeline_find_agents: DEFAULT_POLICY, // one search per stage, in parallel, plus one fit query per stage
+  // NOT retried: an "add" retried after a timeout that had in fact been saved would add the step twice
+  pipeline_edit: { timeoutMs: CFG.toolTimeoutMs, retries: 0 },
+  pipeline_set_inputs: DEFAULT_POLICY, // setting the same values again is harmless
+  pipeline_run: DEFAULT_POLICY, // reads only: starts nothing
+  pipeline_stop: DEFAULT_POLICY, // cancelling twice is harmless
+  pipeline_results: DEFAULT_POLICY,
 };
 
 export type ToolRun = {
@@ -99,6 +123,12 @@ export type ToolRun = {
   skills?: FindSkillsResult;
   /** Present for a successful propose_run: the graph pauses for the human's answer. */
   proposal?: Proposal;
+  /** load_skill: the skill now loaded (the runtime records it and binds its tools). */
+  skill?: string;
+  /** pipeline_find_agents: one picker section per stage. */
+  pick?: PickStep[];
+  /** Pipeline tools: the pipeline card to show or refresh. */
+  card?: { pipelineId: string; runReady?: boolean };
 };
 
 /** Tools mark a temporary failure (network, database) with asTransient(); nothing is guessed from the wording. */
@@ -133,12 +163,21 @@ async function runToolInner(name: string, args: unknown, opts: { proposalId?: st
     const r = await getRunResults(args);
     return { ok: r.ok, text: r.text, transient: isTransient(r) };
   }
+  if (name === "load_skill") {
+    const r = await loadSkill(args);
+    return { ok: r.ok, text: r.text, skill: r.skill };
+  }
+  const pipe = PIPELINE_RUNNERS[name];
+  if (pipe) {
+    const r = await pipe(args);
+    return { ok: r.ok, text: r.text, pick: r.pick, card: r.card, transient: isTransient(r) };
+  }
   if (name === "list_my_runs") {
     const r = await listMyRuns(args);
     return { ok: r.ok, text: r.text, runs: r.runs, transient: isTransient(r) };
   }
   return {
     ok: false,
-    text: `There is no tool called "${name}". The tools are find_agents, find_skills, get_agent_details, propose_run, list_my_runs and get_run_results.`,
+    text: `There is no tool called "${name}". The tools are ${ALL_TOOLS.map((t) => t.name).join(", ")}.`,
   };
 }

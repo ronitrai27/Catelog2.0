@@ -26,6 +26,7 @@ import type * as health from "../health.js";
 import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
 import type * as lib_pipelineIO from "../lib/pipelineIO.js";
+import type * as lib_pipelineOps from "../lib/pipelineOps.js";
 import type * as mcpAgents from "../mcpAgents.js";
 import type * as mcpRuns from "../mcpRuns.js";
 import type * as n8nAgents from "../n8nAgents.js";
@@ -67,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   ledger: typeof ledger;
   "lib/pipelineIO": typeof lib_pipelineIO;
+  "lib/pipelineOps": typeof lib_pipelineOps;
   mcpAgents: typeof mcpAgents;
   mcpRuns: typeof mcpRuns;
   n8nAgents: typeof n8nAgents;

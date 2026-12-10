@@ -1,7 +1,10 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { card, minMicrosOf } from "./pipeline";
+import { latestPlan } from "./runs";
+import { microsToCredits, runQuote } from "../src/lib/agent-display";
+import { applyOpsCore, runPayloadCore, setInputsCore, summaryCore, type AgentLite, type PipelineDb, type PipelineReader } from "./lib/pipelineOps";
 
 /** Saved pipelines: the definition the builder edits. Runs copy it, so editing never changes a run. */
 
@@ -82,4 +85,80 @@ export const remove = mutation({
     if (!p || p.userId !== userId) throw new ConvexError({ code: "NOT_FOUND", message: "Pipeline not found." });
     await ctx.db.delete(id);
   },
+});
+
+// ─── Chat-agent editing (applyOps / setInputs / summary) ────────────
+// The logic lives in lib/pipelineOps.ts (unit tested without Convex); this part only connects it to the tables.
+
+async function reader(ctx: QueryCtx): Promise<PipelineReader> {
+  return {
+    async getPipeline(id) {
+      const nid = ctx.db.normalizeId("pipelines", id);
+      const p = nid ? await ctx.db.get(nid) : null;
+      return p ? { id: p._id as string, userId: p.userId, name: p.name, steps: p.steps.map((s) => ({ ...s, agentId: s.agentId as string })) } : null;
+    },
+    async agentsBySlug(slugs, opts) {
+      const out = new Map<string, AgentLite>();
+      for (const slug of slugs) {
+        const a = await ctx.db.query("agents").withIndex("by_slug", (q) => q.eq("slug", slug)).first();
+        if (!a) continue;
+        let holdCredits: number | null | undefined;
+        if (opts?.price) {
+          const micros = runQuote(await latestPlan(ctx, a._id)).holdMicros;
+          holdCredits = micros ? microsToCredits(micros) : null;
+        }
+        out.set(slug, { id: a._id as string, slug: a.slug, name: a.name, status: a.status, selfHosted: !!a.selfHosted, inputSchemaJson: a.inputSchemaJson, outputSchemaJson: a.outputSchemaJson, holdCredits });
+      }
+      return out;
+    },
+  };
+}
+
+async function writer(ctx: MutationCtx): Promise<PipelineDb> {
+  const r = await reader(ctx);
+  return {
+    ...r,
+    async insertPipeline(p) {
+      const now = Date.now();
+      return (await ctx.db.insert("pipelines", { userId: p.userId, name: p.name, steps: p.steps.map((s) => ({ ...s, agentId: s.agentId as Id<"agents"> })), createdAt: now, updatedAt: now })) as string;
+    },
+    async patchPipeline(id, p) {
+      await ctx.db.patch(id as Id<"pipelines">, { name: p.name, steps: p.steps.map((s) => ({ ...s, agentId: s.agentId as Id<"agents"> })), updatedAt: Date.now() });
+    },
+  };
+}
+
+const opArg = v.union(
+  v.object({ op: v.literal("add"), slug: v.string(), at: v.optional(v.number()), stepId: v.optional(v.string()) }),
+  v.object({ op: v.literal("remove"), stepId: v.string() }),
+  v.object({ op: v.literal("move"), stepId: v.string(), to: v.number() }),
+  v.object({ op: v.literal("replace"), stepId: v.string(), slug: v.string() }),
+  v.object({ op: v.literal("rename"), name: v.string() }),
+);
+
+/**
+ * Edit a saved pipeline (or create one when `pipelineId` is omitted): add, remove, move, replace steps and rename.
+ * All-or-nothing. Inputs are wired automatically from earlier steps. Returns the new state, or `{ ok: false, code, message }`.
+ */
+export const applyOps = mutation({
+  args: { pipelineId: v.optional(v.id("pipelines")), ops: v.array(opArg) },
+  handler: async (ctx, { pipelineId, ops }) => applyOpsCore(await writer(ctx), await me(ctx), { pipelineId, ops }),
+});
+
+/** Set or clear what the user wants in a step's inputs. Values are checked against the agent's schema. */
+export const setInputs = mutation({
+  args: { pipelineId: v.id("pipelines"), stepId: v.string(), values: v.record(v.string(), v.union(v.string(), v.number(), v.boolean())) },
+  handler: async (ctx, args) => setInputsCore(await writer(ctx), await me(ctx), args),
+});
+
+/** The pipeline as the chat agent reads it: per-step inputs, what is missing, the maximum cost, and a short text. */
+export const summary = query({
+  args: { pipelineId: v.id("pipelines") },
+  handler: async (ctx, { pipelineId }) => summaryCore(await reader(ctx), await me(ctx), pipelineId),
+});
+
+/** The run payload of a saved pipeline, typed on the server. Used by `temporal.startSaved` (the chat's Run button). */
+export const runPayload = internalQuery({
+  args: { pipelineId: v.string(), userId: v.string() },
+  handler: async (ctx, { pipelineId, userId }) => runPayloadCore(await reader(ctx), userId, pipelineId),
 });

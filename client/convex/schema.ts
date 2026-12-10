@@ -775,6 +775,8 @@ export default defineSchema({
     name: v.string(),
     /** The saved pipeline this run came from, if it was saved. */
     pipelineId: v.optional(v.id("pipelines")),
+    /** The chat that started it: the chef posts a note there when the pipeline ends. */
+    chatId: v.optional(v.string()),
     status: v.union(v.literal("queued"), v.literal("running"), v.literal("succeeded"), v.literal("failed"), v.literal("cancelled")),
     /** Frozen at admission: editing the pipeline later never changes a run. */
     steps: v.array(

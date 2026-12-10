@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MODES } from "./mode";
 
 /**
  * Chef state: everything a LangGraph thread keeps in its Postgres checkpoint.
@@ -210,6 +211,12 @@ export const ChefGraphState = new StateSchema({
   blocked: z.boolean().default(false),
   /** Why the guard refused this turn (picks the fixed reply: self-harm and "try again" have their own). */
   blockReason: z.string().default(""),
+  /** Normal chef or pipeline ("cooking") mode. Set by the guard each turn (see mode.ts) and kept across turns. */
+  mode: z.enum(MODES).default("chef"),
+  /** The saved pipeline Chef is working on (set by pipeline_edit when it creates one). */
+  pipelineId: z.string().nullable().default(null),
+  /** Skills loaded in this conversation (see chef/skills): their tools are bound to the model. */
+  skills: z.array(z.string()).default(() => []),
   /** Which model answers this turn (chosen by the guard). */
   modelKind: z.enum(["instant", "heavy"]).default("heavy"),
   /** The instant model's answer, produced in parallel with the guard and kept only if the guard allows it. */

@@ -4,6 +4,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { escrowCredits, getCredits } from "./escrow";
+import { announcePipelineEnd } from "./chatRuns";
 import { callerOf, checkAgentLimits, latestPlan, timeoutFor } from "./runs";
 import { flattenSchema, missingInputs, resolveInput, type Mapping } from "./lib/pipelineIO";
 import { microsToCredits, runQuote } from "../src/lib/agent-display";
@@ -58,6 +59,8 @@ export const admit = internalMutation({
     userId: v.string(),
     name: v.string(),
     pipelineId: v.optional(v.id("pipelines")),
+    /** Chat to post the end-of-run note into. Must be this user's chat (or not exist yet). */
+    chatId: v.optional(v.string()),
     idempotencyKey: v.string(),
     steps: v.array(stepArg),
   },
@@ -72,6 +75,10 @@ export const admit = internalMutation({
       return { ok: true, id: prior._id, stepCount: prior.steps.length, timeoutSeconds, existing: true };
     }
 
+    if (args.chatId) {
+      const chat = await ctx.db.query("chats").withIndex("by_chatId", (q) => q.eq("chatId", args.chatId!)).first();
+      if (chat && chat.userId !== args.userId) return fail("NOT_FOUND", "Chat not found.");
+    }
     if (args.steps.length === 0 || args.steps.length > MAX_STEPS) return fail("INVALID", `A pipeline needs 1 to ${MAX_STEPS} steps.`);
     if (new Set(args.steps.map((s) => s.stepId)).size !== args.steps.length) return fail("INVALID", "Step ids must be unique.");
 
@@ -129,6 +136,7 @@ export const admit = internalMutation({
       userId: args.userId,
       name: args.name.trim().slice(0, 80) || "Untitled pipeline",
       pipelineId: args.pipelineId,
+      chatId: args.chatId?.slice(0, 64),
       status: "queued",
       steps,
       holdCredits: total,
@@ -239,10 +247,12 @@ export const closeStep = internalMutation({
 async function close(ctx: MutationCtx, p: Doc<"pipeline_runs">, status: "succeeded" | "failed" | "cancelled", error?: { code: string; message: string }) {
   if (TERMINAL.has(p.status)) return false;
   const steps = [];
+  let charged = 0;
   for (const s of p.steps) {
     if (!s.runId) steps.push(s.status === "pending" ? { ...s, status: "skipped" } : s);
     else {
       const run = await ctx.db.get(s.runId);
+      charged += run?.chargedCredits ?? 0;
       const live = !run || !TERMINAL.has(run.status) ? s.status : run.status === "succeeded" ? "succeeded" : "failed";
       steps.push({ ...s, status: live });
     }
@@ -255,6 +265,7 @@ async function close(ctx: MutationCtx, p: Doc<"pipeline_runs">, status: "succeed
     ...(p.holdStatus === "held" ? { holdStatus: "released" as const } : {}),
     ...(error ? { error: { code: error.code.slice(0, 64), message: error.message.slice(0, 500) } } : {}),
   });
+  await announcePipelineEnd(ctx, { ...p, steps }, status, { charged: Math.round(charged * 100) / 100, error: error?.message });
   return true;
 }
 

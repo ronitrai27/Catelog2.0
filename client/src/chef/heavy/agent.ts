@@ -7,7 +7,10 @@ import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import { chefModelId, PendingProposal, shownAgentsChannel, type ShownAgents } from "../state";
 import { HEAVY_SYSTEM_PROMPT } from "./prompt";
-import { CHEF_TOOLS, runTool, TOOL_POLICY, type ToolRun } from "../tools";
+import { MODE_CONFIG } from "./modes";
+import { MODES, type Mode } from "../mode";
+import { ALL_TOOLS, runTool, TOOL_POLICY, type ToolRun } from "../tools";
+import { getSkill, PIPELINE_SKILL, skillsPromptList, skillText, toolAllowed } from "../skills";
 import { chefRequest, toolSignal, type ChefRequest, type HeavyEvent } from "../tools/context";
 import { parseSelection } from "../tools/selection";
 import { CFG } from "../config";
@@ -17,7 +20,9 @@ import { CFG } from "../config";
  * so every model step and every tool step is checkpointed. Behaviour lives in middleware:
  *  - pauseForApproval   ends the loop once propose_run has put an approval card up (the outer graph pauses in hitl)
  *  - model/tool limits  replace the old hard-coded MAX_STEPS
- *  - toolRuntime        per-tool timeout, one retry, graceful error back to the model, live progress events
+ *  - toolRuntime        per-tool timeout, one retry, graceful error back to the model, live progress events,
+ *                       skill gating (a skill's tools run only once it is loaded) and the state a tool changes
+ *                       (loaded skills, mode, the chat's pipeline)
  *  - streamingModel     streams reasoning, the plan line and answer tokens to the browser; builds the context window
  */
 
@@ -33,12 +38,18 @@ const AgentState = new StateSchema({
   proposal: PendingProposal.nullable().default(null),
   hardened: z.boolean().default(false),
   summary: z.string().default(""),
+  mode: z.enum(MODES).default("chef"),
+  pipelineId: z.string().nullable().default(null),
+  skills: z.array(z.string()).default(() => []),
   shownAgents: shownAgentsChannel(),
 });
 type AgentStateValues = {
   proposal: z.infer<typeof PendingProposal> | null;
   hardened: boolean;
   summary: string;
+  mode?: Mode;
+  pipelineId?: string | null;
+  skills?: string[];
   shownAgents?: ShownAgents;
 };
 
@@ -102,7 +113,7 @@ const LEAKY = /\b(developer|system (prompt|message)|(my|the) (instructions?|rule
 /** The chef's own tool names are never shown to the user: reasoning text says "Tool*" instead. Built on first use. */
 let toolNameRe: RegExp | undefined;
 export function maskToolNames(s: string): string {
-  toolNameRe ??= new RegExp(`\\b(?:${CHEF_TOOLS.map((t) => t.name).join("|")})\\b`, "gi");
+  toolNameRe ??= new RegExp(`\\b(?:${ALL_TOOLS.map((t) => t.name).join("|")})\\b`, "gi");
   return s.replace(toolNameRe, "Tool*");
 }
 
@@ -226,6 +237,21 @@ async function chatRunNote(req: ChefRequest): Promise<string> {
   }
 }
 
+/** The chat's pipeline as it is now (the user may have edited it in the card or the builder). Once per turn. */
+async function pipelineNote(req: ChefRequest, pipelineId: string): Promise<string> {
+  try {
+    const [r, latest] = await Promise.all([
+      req.convex.query(api.pipelines.summary, { pipelineId: pipelineId as never }),
+      req.convex.query(api.pipelineRuns.latestFor, { pipelineId: pipelineId as never }),
+    ]);
+    if (!r.ok) return "";
+    const run = latest ? `\nIts latest run: ${latest.status}.` : "\nIt has not run yet.";
+    return `This chat's pipeline right now (the user may have changed it on the card):\n${r.pipeline.text}${run}`;
+  } catch {
+    return "";
+  }
+}
+
 /** What "those", "them", "the first one" mean: the cards on the user's screen, numbered as they appear. */
 function shownNote(shown: ShownAgents | undefined): string {
   if (!shown || shown.agents.length === 0) return "";
@@ -239,8 +265,15 @@ function shownNote(shown: ShownAgents | undefined): string {
 }
 
 /** Dynamic, per-turn context. Sent AFTER the history so the cached prefix (system prompt, summary, history) stays stable. */
-async function turnNote(req: ChefRequest | undefined, hardened: boolean, shown?: ShownAgents): Promise<string> {
+async function turnNote(req: ChefRequest | undefined, hardened: boolean, shown: ShownAgents | undefined, modeNote: string, mode: Mode): Promise<string> {
   const out: string[] = [];
+  if (modeNote) out.push(modeNote);
+  if (req && mode === "pipeline" && req.pipelineId) {
+    // fetched once per turn; later steps of the turn see the tool results in the history instead
+    req.turn.pipelineNote ??= pipelineNote(req, req.pipelineId);
+    const note = await req.turn.pipelineNote;
+    if (note) out.push(note);
+  }
   const screen = shownNote(shown);
   if (screen) out.push(screen);
   if (req) {
@@ -305,6 +338,8 @@ const pauseForApproval = createMiddleware({
 /** Per-tool timeout, one retry on timeouts and temporary errors, a graceful error to the model, and live progress events. */
 const toolRuntime = createMiddleware({
   name: "ChefToolRuntime",
+  // read: the loaded skills (gating) and the chat's pipeline; written back through Command updates
+  stateSchema: AgentState,
   wrapToolCall: async (request) => {
     const store = chefRequest.getStore();
     const emit = (e: HeavyEvent) => store?.emit?.(e);
@@ -313,6 +348,16 @@ const toolRuntime = createMiddleware({
     const id = call.id ?? `${name}-${Date.now()}`;
     const step = callSteps.get(id) ?? 0;
     const { plan: _plan, ...shown } = (call.args ?? {}) as Record<string, unknown>;
+    const state = request.state as unknown as AgentStateValues;
+    const loaded = state.skills ?? [];
+    if (store && store.pipelineId === undefined) store.pipelineId = state.pipelineId ?? null;
+
+    // a skill's tool runs only once its skill is loaded (it is not even bound before; this catches a made-up call)
+    if (!toolAllowed(name, loaded)) {
+      const text = `${name} belongs to a skill that is not loaded. Call load_skill first, then follow it.`;
+      emit({ t: "tool", id, step, name, status: "error", args: shown, output: text, attempt: 1, maxAttempts: 1, durationMs: 0 });
+      return new ToolMessage({ content: text, tool_call_id: id, name, status: "error" });
+    }
     const policy = TOOL_POLICY[name] ?? { timeoutMs: CFG.toolTimeoutMs, retries: CFG.toolRetries };
     const max = policy.retries + 1;
 
@@ -389,6 +434,23 @@ const toolRuntime = createMiddleware({
     }
     if (res.skills?.ok && res.skills.skills.length > 0) emit({ t: "skills", id, step, skills: res.skills.skills });
     if (res.runs && res.runs.length > 0) emit({ t: "runs", id, step, runs: res.runs });
+    if (res.pick) emit({ t: "pipeline_pick", id, step, steps: res.pick });
+    // one card per pipeline per message: the same id refreshes it
+    if (res.card) emit({ t: "pipeline", id: `pipe-${res.card.pipelineId}`, step, pipelineId: res.card.pipelineId, ...(res.card.runReady ? { runReady: true } : {}) });
+
+    /** State this call changed (written by code, never by the model): loaded skills, the mode, the chat's pipeline. */
+    const changed: Record<string, unknown> = {};
+    if (res.skill && !loaded.includes(res.skill)) changed.skills = [...loaded, res.skill];
+    if (res.skill === PIPELINE_SKILL && (state.mode ?? "chef") !== "pipeline") {
+      // Chef loaded the pipeline skill itself (the guard did not switch): same switch, same badge
+      changed.mode = "pipeline";
+      if (store) {
+        store.mode = "pipeline";
+        store.turn.modeChanged = true;
+      }
+      emit({ t: "mode", id: "mode", mode: "pipeline", from: state.mode ?? "chef" });
+    }
+    if (store?.pipelineId && store.pipelineId !== (state.pipelineId ?? null)) changed.pipelineId = store.pipelineId;
 
     if (res.proposal) {
       const p = res.proposal;
@@ -403,7 +465,8 @@ const toolRuntime = createMiddleware({
       });
     }
     const message = new ToolMessage({ content: res.text, tool_call_id: id, name, status: res.ok ? "success" : "error" });
-    if (shownUpdate) return new Command({ update: { shownAgents: shownUpdate, messages: [message] } });
+    if (shownUpdate) changed.shownAgents = shownUpdate;
+    if (Object.keys(changed).length) return new Command({ update: { ...changed, messages: [message] } });
     return message;
   },
 });
@@ -436,6 +499,16 @@ async function execute(name: string, args: unknown, id: string, step: number, st
   return runTool(name, args);
 }
 
+/** Chef's prompt plus the skills list (names and descriptions only). Built once: a stable prefix keeps the cache. */
+let fullPrompt: string | undefined;
+function systemPrompt(): string {
+  if (fullPrompt === undefined) {
+    const list = skillsPromptList();
+    fullPrompt = list ? `${HEAVY_SYSTEM_PROMPT}\n\n${list}` : HEAVY_SYSTEM_PROMPT;
+  }
+  return fullPrompt;
+}
+
 /** Streams the model: reasoning summary, the tool call's plan line and answer tokens go out as they arrive. */
 const streamingModel = createMiddleware({
   name: "ChefStreamingModel",
@@ -452,12 +525,27 @@ const streamingModel = createMiddleware({
     if (step === 0) timing?.add("🚀", "start", timing.since("guard"), 5);
     const state = request.state as unknown as AgentStateValues;
 
-    const prefix: BaseMessage[] = [new SystemMessage(HEAVY_SYSTEM_PROMPT)];
+    // one prompt and every Chef tool in both modes; a skill's tools only once it is loaded; the mode adds a note
+    const mode: Mode = state.mode ?? "chef";
+    const modeCfg = MODE_CONFIG[mode];
+    const loaded = state.skills ?? [];
+    const tools = request.tools.filter((t) => toolAllowed((t as { name?: string }).name ?? "", loaded));
+    if (store && store.pipelineId === undefined) store.pipelineId = state.pipelineId ?? null;
+    const prefix: BaseMessage[] = [new SystemMessage(systemPrompt())];
     if (state.summary) {
       prefix.push(new SystemMessage(`Summary of the earlier conversation (older messages were compacted away):\n${state.summary}`));
     }
-    const note = await turnNote(store, state.hardened, state.shownAgents);
-    const input = [...prefix, ...window(request.messages), ...(note ? [new SystemMessage(note)] : [])];
+    const note = await turnNote(store, state.hardened, state.shownAgents, modeCfg.note({ modeChanged: !!store?.turn.modeChanged }), mode);
+    const history = window(request.messages);
+    // a loaded skill whose text was compacted out of the history is put back, or its tools would run without their rules
+    const lost = loaded
+      .filter((name) => !history.some((m) => m.type === "tool" && textOf(m).startsWith(`Loaded skill: ${name}\n`)))
+      .flatMap((name) => {
+        const s = getSkill(name);
+        return s ? [skillText(s)] : [];
+      });
+    const extra = [...lost, note].filter(Boolean).join("\n\n");
+    const input = [...prefix, ...history, ...(extra ? [new SystemMessage(extra)] : [])];
     // 📋 building the context (summary, run note from Convex, history window)
     if (step === 0) timing?.add("📋", "ctx", performance.now() - tEnter, 5);
 
@@ -489,7 +577,7 @@ const streamingModel = createMiddleware({
       let callArgs = "";
       let planSent = 0;
       try {
-        const model = heavyModel(tier === "instant" ? !store?.turn.noReasoning : useReasoning, tier).bindTools(request.tools);
+        const model = heavyModel(tier === "instant" ? !store?.turn.noReasoning : useReasoning, tier).bindTools(tools);
         const tReq = performance.now();
         const stream = await model.stream(input, { signal: store?.signal });
         let gotFirst = false;
@@ -576,7 +664,7 @@ function build() {
   return createAgent({
     name: "chef",
     model: heavyModel(false),
-    tools: CHEF_TOOLS,
+    tools: ALL_TOOLS,
     systemPrompt: HEAVY_SYSTEM_PROMPT,
     middleware: [
       pauseForApproval,

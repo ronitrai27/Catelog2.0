@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { acceptedTypes, feedsTypes, flattenSchema, type SemType } from "./lib/pipelineIO";
+import { acceptedTypes, compat, editableInputs, feedsTypes, flattenSchema, type FlatField, type SemType } from "./lib/pipelineIO";
 
 /** Agents read per bucket when ranking next steps. Bounded so the cost does not grow with the catalog. */
 const BUCKET = 40;
@@ -149,6 +149,44 @@ export const starters = query({
       const a = await ctx.db.get(id);
       if (!a || a.selfHosted || a.status !== "active") continue;
       out.push(card(a, null));
+    }
+    return out;
+  },
+});
+
+/**
+ * How well each agent would work as the next step after `upstreamSlugs` (the steps before it, in order).
+ * Read by the chat agent's pipeline search: drops agents that can't run in a pipeline (self-hosted, not active) and
+ * says, per agent, how many of its required inputs the earlier steps fill and which the user must still give.
+ * Public agent facts only. Bounded: at most 40 agents and 10 upstream steps.
+ */
+export const fit = query({
+  args: { slugs: v.array(v.string()), upstreamSlugs: v.array(v.string()) },
+  handler: async (ctx, { slugs, upstreamSlugs }) => {
+    const bySlug = async (slug: string) => ctx.db.query("agents").withIndex("by_slug", (q) => q.eq("slug", slug)).first();
+    const upstream: FlatField[] = [];
+    for (const [i, slug] of upstreamSlugs.slice(0, 10).entries()) {
+      const a = await bySlug(slug);
+      if (a) for (const f of flattenSchema(a.outputSchemaJson, "out")) upstream.push({ ...f, path: `u${i}.${f.path}` });
+    }
+    const out = [];
+    for (const slug of [...new Set(slugs)].slice(0, 40)) {
+      const a = await bySlug(slug);
+      if (!a) continue;
+      const usable = !a.selfHosted && a.status === "active";
+      const inputs = flattenSchema(a.inputSchemaJson, "in");
+      const c = compat(upstream, inputs);
+      const required = editableInputs(inputs).filter((f) => f.required && !f.hasDefault).map((f) => f.key);
+      const fed = c.mappings.filter((m) => m.source !== null).map((m) => m.input);
+      out.push({
+        slug,
+        usable,
+        /** 0..1, 0 when there is no upstream (first step). */
+        score: upstream.length ? c.score : 0,
+        fed,
+        /** Required inputs nothing upstream can fill: the user gives these. */
+        needs: required.filter((k) => !fed.includes(k)),
+      });
     }
     return out;
   },
