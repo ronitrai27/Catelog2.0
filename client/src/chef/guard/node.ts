@@ -45,7 +45,48 @@ export type ClassifierResults = {
   decR: Timed<Awaited<ReturnType<typeof askDecisions>>>;
 };
 
-/** The Decisions classifier, with one retry. The route starts this before the graph runs. */
+const HEDGE_MS = 1200;
+
+/**
+ * One Decisions answer within a hard budget of CFG.guardTimeoutMs in total (never budget + retry). If the first request
+ * has not answered after HEDGE_MS, or it failed, a second identical one is started alongside it; the first answer wins.
+ */
+function hedgedDecisions(input: string): Promise<Awaited<ReturnType<typeof askDecisions>>> {
+  const total = CFG.guardTimeoutMs;
+  const t0 = Date.now();
+  return new Promise((resolve, reject) => {
+    let started = 0;
+    let failed = 0;
+    let done = false;
+    let hedge: ReturnType<typeof setTimeout> | undefined;
+    const launch = () => {
+      if (done || started >= 2) return;
+      started++;
+      const remaining = Math.max(300, total - (Date.now() - t0));
+      askDecisions(input, GUARD_QUESTIONS, { timeoutMs: remaining }).then(
+        (v) => {
+          done = true;
+          clearTimeout(hedge);
+          resolve(v);
+        },
+        (e) => {
+          failed++;
+          if (done || failed < started) return;
+          if (started < 2 && Date.now() - t0 < total - 300) launch();
+          else {
+            done = true;
+            clearTimeout(hedge);
+            reject(e);
+          }
+        },
+      );
+    };
+    launch();
+    hedge = setTimeout(launch, HEDGE_MS);
+  });
+}
+
+/** The Decisions classifier, with a hedged second request. The route starts this before the graph runs. */
 export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = [], mode: Mode = "chef"): Promise<ClassifierResults> {
   const timed = async <T>(p: Promise<T>): Promise<Timed<T>> => {
     const t = Date.now();
@@ -58,11 +99,7 @@ export function runClassifiers(text: string, lastAssistant: string, phase: strin
   return timed(
     (async () => {
       const input = guardInput(text, lastAssistant, phase, shownAgents, mode);
-      try {
-        return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardTimeoutMs });
-      } catch {
-        return await askDecisions(input, GUARD_QUESTIONS, { timeoutMs: CFG.guardRetryTimeoutMs });
-      }
+      return hedgedDecisions(input);
     })(),
   ).then((decR) => ({ decR }));
 }
@@ -83,7 +120,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   // usually already started by the route while the thread was loading; otherwise start it now
   const early = chefRequest.getStore()?.preGuard;
   const shown = (state.shownAgents?.agents ?? []).map((a) => a.name);
-  const { decR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(0, 500), state.phase, shown, state.mode ?? "chef"));
+  const { decR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(-1500), state.phase, shown, state.mode ?? "chef"));
   const dec = decR.ok ? ({ status: "fulfilled", value: decR.value } as const) : ({ status: "rejected", reason: new Error(decR.error) } as const);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
 

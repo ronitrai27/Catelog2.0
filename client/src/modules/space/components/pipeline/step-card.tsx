@@ -69,7 +69,7 @@ export function StepCard({
             <span className="mr-1.5 font-mono text-[11px] font-normal text-muted-foreground">{index + 1}</span>
             {step.agent.name}
           </p>
-          <div className="mt-0.5 truncate text-xs text-muted-foreground">{credits !== null ? <CreditBadge value={credits} prefix="from" /> : step.agent.slug}</div>
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">{credits !== null ? <CreditBadge value={credits} /> : step.agent.slug}</div>
         </div>
         <StatusBadge step={step} />
         {onRemove && !locked && (

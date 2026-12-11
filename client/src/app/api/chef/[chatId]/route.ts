@@ -325,7 +325,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
     const lastAi = [...(vals.messages ?? [])].reverse().find((m) => m.type === "ai");
     const lastAiText = typeof lastAi?.content === "string" ? lastAi.content : "";
     const shownNames = (vals.shownAgents?.agents ?? []).map((a) => a.name);
-    preGuard = runClassifiers(text.slice(0, 4000), lastAiText.slice(0, 500), vals.phase ?? "understand", shownNames, vals.mode ?? "chef");
+    preGuard = runClassifiers(text.slice(0, 4000), lastAiText.slice(-1500), vals.phase ?? "understand", shownNames, vals.mode ?? "chef");
     preGuard.catch(() => {});
   }
   const tReady = ms();

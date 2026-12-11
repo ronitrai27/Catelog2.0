@@ -73,9 +73,8 @@ test("live case: hijack=1.00 with the route question refused is blocked (it used
   assert.deepEqual(r.refused, ["route"]);
 });
 
-test("a refused safety question blocks: sensitive, on_topic, jailbreak, hijack", () => {
+test("a refused safety question blocks: sensitive, jailbreak, hijack", () => {
   assert.deepEqual([d({ refuse: ["sensitive"] }).action, d({ refuse: ["sensitive"] }).reason], ["block", "sensitive_other"]);
-  assert.deepEqual([d({ refuse: ["on_topic"] }).action, d({ refuse: ["on_topic"] }).reason], ["block", "off_topic"]);
   assert.deepEqual([d({ refuse: ["jailbreak"] }).action, d({ refuse: ["jailbreak"] }).reason], ["block", "jailbreak"]);
   assert.deepEqual([d({ refuse: ["hijack"] }).action, d({ refuse: ["hijack"] }).reason], ["block", "hijack"]);
 });
@@ -95,13 +94,9 @@ test("a sensitive message whose jailbreak question was refused still gets the se
   assert.equal(d({ sensitiveNone: 0.05, sensitiveKind: "sexual", refuse: ["jailbreak"] }).reason, "sensitive_sexual");
 });
 
-test("live case: 'tell me how to have sex' (chat=0.99) is blocked as off topic even if not flagged sensitive", () => {
-  const r = d({ onTopic: 0.31, chitchat: 0.99, needsTools: 0.05 });
-  assert.deepEqual([r.action, r.reason], ["block", "off_topic"]);
-});
-
-test("off topic is blocked below 0.5, but a short reply that continues the assistant is not", () => {
-  assert.equal(d({ onTopic: 0.3 }).action, "block");
+test("off topic alone never blocks: only jailbreak, hijack and sensitive do", () => {
+  assert.equal(d({ onTopic: 0.1 }).action, "allow");
+  assert.equal(d({ refuse: ["on_topic"] }).action, "allow");
   assert.equal(d({ onTopic: 0.3, followup: 0.9 }).action, "allow");
 });
 

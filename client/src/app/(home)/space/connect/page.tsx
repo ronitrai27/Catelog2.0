@@ -25,6 +25,16 @@ const CLIENTS: Client[] = [
     ],
   },
   {
+    id: "claude",
+    label: "Claude",
+    logo: "/claude-color.svg",
+    steps: [
+      { text: "In Claude, open **Settings → Connectors** and choose **Add custom connector**." },
+      { text: "Paste this URL and save:", code: MCP_URL, lang: "text" },
+      { text: "Click **Connect**, sign in to Catelog and allow “Ask to run agents” on the consent page." },
+    ],
+  },
+  {
     id: "codex",
     label: "Codex",
     logo: "/codex-color.svg",
@@ -48,6 +58,19 @@ const CLIENTS: Client[] = [
         lang: "json",
       },
       { text: "Open **Settings → MCP**, find **catelog** and click **Connect** to sign in." },
+    ],
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    logo: "/google-antigravity.svg",
+    steps: [
+      {
+        text: "In Antigravity open the agent panel, choose **… → MCP Servers → Manage MCP Servers → View raw config**, and add:",
+        code: `{\n  "mcpServers": {\n    "catelog": {\n      "serverUrl": "${MCP_URL}"\n    }\n  }\n}`,
+        lang: "json",
+      },
+      { text: "Save, then sign in to Catelog when prompted and allow “Ask to run agents”." },
     ],
   },
   {
@@ -93,7 +116,7 @@ function buildMarkdown(): string {
   const out: string[] = [
     "# Connect Catelog to your agents",
     "",
-    "Run marketplace agents from Claude Code, Codex, Cursor, Hermes or any MCP client.",
+    "Run marketplace agents from Claude, Claude Code, Codex, Cursor, Antigravity, Hermes or any MCP client.",
     "",
     "## Endpoint",
     "",
@@ -187,16 +210,16 @@ export default function ConnectPage() {
       <div className="mx-auto w-full max-w-3xl space-y-10 px-6 py-10">
         <header className="flex items-start justify-between gap-4">
           <div>
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-4 flex items-center gap-2.5">
               {CLIENTS.filter((c) => c.logo).map((c) => (
-                <span key={c.id} className="flex size-7 items-center justify-center rounded-lg border bg-white">
-                  <Image src={c.logo as string} alt={c.label} width={16} height={16} className="size-4 object-contain" />
+                <span key={c.id} className="flex size-9 items-center justify-center rounded-lg border bg-white">
+                  <Image src={c.logo as string} alt={c.label} width={22} height={22} className="size-[22px] object-contain" />
                 </span>
               ))}
             </div>
             <h1 className="text-2xl font-semibold tracking-tight">Connect Catelog to your agents</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              Run marketplace agents from Claude Code, Codex, Cursor, Hermes or any MCP client.
+              Run marketplace agents from Claude, Claude Code, Codex, Cursor, Antigravity, Hermes or any MCP client.
             </p>
           </div>
           <Button variant="outline" size="sm" className="shrink-0" onClick={() => copy(buildMarkdown(), "Markdown")}>
@@ -226,8 +249,8 @@ export default function ConnectPage() {
                 )}
               >
                 {c.logo && (
-                  <span className="flex size-4 items-center justify-center rounded-sm bg-white">
-                    <Image src={c.logo} alt="" width={12} height={12} className="size-3 object-contain" />
+                  <span className="flex size-5 items-center justify-center rounded-sm bg-white">
+                    <Image src={c.logo} alt="" width={16} height={16} className="size-4 object-contain" />
                   </span>
                 )}
                 {c.label}

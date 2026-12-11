@@ -164,7 +164,7 @@ export function PipelineBuilder() {
           <div className="flex shrink-0 items-center gap-2">
             <span className="hidden items-center gap-2 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">
               {steps.length} {steps.length === 1 ? "step" : "steps"}
-              {estimate > 0 && <CreditBadge value={Math.round(estimate * 100) / 100} prefix="from" />}
+              {estimate > 0 && <CreditBadge value={Math.round(estimate * 100) / 100} />}
             </span>
             <Button variant="outline" size="sm" onClick={() => setPanelOpen((o) => !o)} aria-pressed={panelOpen}>
               <History className="size-3.5" /> History

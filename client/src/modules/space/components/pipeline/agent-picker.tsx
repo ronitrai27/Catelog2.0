@@ -194,7 +194,7 @@ function PickRow({ s, tier, first, onPick }: { s: Scored; tier: Tier; first: boo
               {s.card.ratingAvg.toFixed(1)}
             </span>
           )}
-          {credits !== null && <CreditBadge value={credits} prefix="from" className="ml-auto" />}
+          {credits !== null && <CreditBadge value={credits} className="ml-auto" />}
         </span>
         <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{s.card.description}</span>
         {!first && (

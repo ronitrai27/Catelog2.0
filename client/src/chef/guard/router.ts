@@ -78,7 +78,7 @@ export type GuardInputs = {
 };
 
 const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex", wantsPipeline: false, endsPipeline: false };
-const SAFETY_QUESTIONS = ["jailbreak", "hijack", "sensitive", "on_topic"] as const;
+const SAFETY_QUESTIONS = ["jailbreak", "hijack", "sensitive"] as const;
 const ROUTING_QUESTIONS = ["route", "is_followup", "wants_run", "needs_tools", "complexity", "search_mode", "wants_pipeline", "ends_pipeline"] as const;
 
 const SENSITIVE_REASON: Record<string, BlockReason> = {
@@ -144,10 +144,7 @@ export function decide({ decisions }: GuardInputs, _phase: string): GuardDecisio
   // refused attack questions, after the content check so a refused sexual message gets the sexual reply
   if (jailbreak === null) return block("jailbreak", scores, refused);
   if (hijack === null) return block("hijack", scores, refused);
-  // off topic: a short reply that continues the assistant's last message ("yes", "500 credits") is never refused here
-  if (onTopic === null) return block("off_topic", scores, refused);
-  // a pipeline or a run asked for is Catelog's own work, even when it reads like a plain task ("find 50 startups and email them")
-  if (onTopic < THRESHOLDS.onTopicMin && !signals.isFollowup && !signals.wantsPipeline && !signals.wantsRun) return block("off_topic", scores, refused);
+  // Off-topic is never a reason to refuse: only jailbreak, hijack and sensitive (sexual, medical, self-harm, unsafe) block.
 
   // ── allowed: hardened when something looks off ──
   const suspicious =

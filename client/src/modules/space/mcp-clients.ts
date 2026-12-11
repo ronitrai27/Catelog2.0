@@ -8,6 +8,7 @@ const KNOWN: Array<{ match: RegExp; label: string; logo: string }> = [
   { match: /hermes/i, label: "Hermes", logo: "/hermesagent.svg" },
   { match: /codex/i, label: "Codex", logo: "/codex-color.svg" },
   { match: /cursor/i, label: "Cursor", logo: "/cursor.svg" },
+  { match: /antigravity/i, label: "Antigravity", logo: "/google-antigravity.svg" },
 ];
 
 /** Older requests stored the raw OAuth client id (a long random string) instead of a name. */
@@ -25,6 +26,8 @@ export function mcpClient(clientName: string | null | undefined): McpClientInfo 
 /** Clients shown on the approvals and connect pages. */
 export const SUPPORTED_CLIENTS = [
   { label: "Claude Code", logo: "/claudecode-color.svg" },
+  { label: "Claude", logo: "/claude-color.svg" },
+  { label: "Antigravity", logo: "/google-antigravity.svg" },
   { label: "Hermes", logo: "/hermesagent.svg" },
   { label: "Codex", logo: "/codex-color.svg" },
   { label: "Cursor", logo: "/cursor.svg" },
