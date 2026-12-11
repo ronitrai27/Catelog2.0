@@ -8,6 +8,10 @@ type AgentCard = {
   description: string;
   tags: string[];
   keyCapabilities: string[];
+  listing: "cloud" | "self_hosted";
+  runsOnCatelog: boolean;
+  repoUrl: string | null;
+  runtime: string[];
   price: string;
   rating: number;
   ratingCount: number;
@@ -20,6 +24,17 @@ type AgentContract = {
   slug: string;
   name: string;
   description: string;
+  listing: "cloud" | "self_hosted";
+  runsOnCatelog: boolean;
+  selfHosted: {
+    repoUrl: string;
+    license: string | null;
+    runtime: string[];
+    frameworks: string[];
+    installCommand: string | null;
+    env: string[];
+    setupGuide: string | null;
+  } | null;
   inputSchema: unknown;
   outputSchema: unknown;
   pricing: unknown;
@@ -36,6 +51,9 @@ export function registerAgentTools(server: McpServer) {
     {
       description:
         "Search the Catelog marketplace for AI agents that can do a task for the user. " +
+        "There are two kinds of agent: CLOUD agents run on Catelog for credits (use run_agent), and SELF-HOSTED agents are " +
+        "free open-source listings the user installs and runs on their own machine (Catelog never runs them: point the user " +
+        "to the repository instead). Each result says which one it is. Use `listing` to ask for only one kind. " +
         "CALL THIS FIRST whenever the user wants something done that a specialised agent might handle " +
         "(research, lead finding, SEO audits, scraping, data extraction, writing, etc.), or asks " +
         "'what agents exist / is there an agent for X'. Describe the task in plain words in `query`. " +
@@ -56,11 +74,15 @@ export function registerAgentTools(server: McpServer) {
           .optional()
           .describe("Optional exact tag id to narrow results (taken from the `tags` of a previous result)."),
         limit: z.number().int().min(1).max(25).optional().describe("Max agents to return. Default 10."),
+        listing: z
+          .enum(["all", "cloud", "self_hosted"])
+          .optional()
+          .describe("cloud = only agents Catelog can run for credits; self_hosted = only free open-source agents to install yourself; all (default) = both."),
       }),
     },
-    async ({ query, tag, limit }) => {
+    async ({ query, tag, limit, listing }) => {
       try {
-        const agents = await callBackend<AgentCard[]>("/mcp/discover-agents", { query, tag, limit });
+        const agents = await callBackend<AgentCard[]>("/mcp/discover-agents", { query, tag, limit, listing });
         if (agents.length === 0) {
           return {
             content: [
@@ -75,12 +97,13 @@ export function registerAgentTools(server: McpServer) {
         const text = agents
           .map(
             (a, i) =>
-              `${i + 1}. ${a.name}  [slug: ${a.slug}]\n` +
+              `${i + 1}. ${a.name}  [slug: ${a.slug}]  ${a.runsOnCatelog ? "CLOUD (runs on Catelog)" : "SELF-HOSTED (install it yourself, cannot run_agent)"}\n` +
               `   ${a.description}\n` +
               `   Price: ${a.price} | Rating: ${a.rating.toFixed(1)} (${a.ratingCount}) | Runs: ${a.totalRuns}` +
               `${a.successRate !== null ? ` | Success: ${a.successRate}%` : ""}` +
               `${a.avgLatencyMs !== null ? ` | Avg latency: ${(a.avgLatencyMs / 1000).toFixed(1)}s` : ""}\n` +
               `   Tags: ${a.tags.join(", ") || "none"}` +
+              `${!a.runsOnCatelog && a.repoUrl ? `\n   Repository: ${a.repoUrl}${a.runtime.length ? ` (${a.runtime.join(", ")})` : ""}` : ""}` +
               `${a.keyCapabilities.length ? `\n   Can: ${a.keyCapabilities.join("; ")}` : ""}`,
           )
           .join("\n\n");
@@ -88,7 +111,10 @@ export function registerAgentTools(server: McpServer) {
           content: [
             {
               type: "text",
-              text: `${agents.length} agent(s) found:\n\n${text}\n\nNext: call get_agents_schema with the slug(s) you want to use.`,
+              text:
+                `${agents.length} agent(s) found:\n\n${text}\n\n` +
+                "Next: call get_agents_schema with the slug(s) you want to use. Only CLOUD agents can be run with run_agent; " +
+                "for a SELF-HOSTED agent, get_agents_schema returns its install and setup steps.",
             },
           ],
           structuredContent: { agents },
@@ -105,6 +131,7 @@ export function registerAgentTools(server: McpServer) {
     {
       description:
         "Get the exact contract of one or more Catelog agents: the JSON Schema of the INPUT they accept, " +
+        "or, for a SELF-HOSTED agent, its repository, install command, required environment variables and setup guide. " +
         "the JSON Schema of the OUTPUT they return, pricing (per run / per unit / tiered), the 12% platform fee, and limits. " +
         "CALL THIS after `discover_agents` and BEFORE running or recommending an agent, so you know which fields are " +
         "required and can ask the user for any missing values or build a valid input yourself. " +
@@ -130,6 +157,15 @@ export function registerAgentTools(server: McpServer) {
         const text = r.agents
           .map(
             (a) =>
+              a.selfHosted
+                ? `## ${a.name}  [slug: ${a.slug}]  SELF-HOSTED\n${a.description}\n` +
+                  "Catelog lists this agent but never runs it: run_agent will refuse it. The user installs it and runs it on their own machine.\n" +
+                  `Repository: ${a.selfHosted.repoUrl}${a.selfHosted.license ? ` (license ${a.selfHosted.license})` : ""}\n` +
+                  `Runtime: ${a.selfHosted.runtime.join(", ") || "n/a"}${a.selfHosted.frameworks.length ? ` | Frameworks: ${a.selfHosted.frameworks.join(", ")}` : ""}\n` +
+                  `${a.selfHosted.installCommand ? `Install: ${a.selfHosted.installCommand}\n` : ""}` +
+                  `${a.selfHosted.env.length ? `Environment variables it needs: ${a.selfHosted.env.join(", ")}\n` : ""}` +
+                  `${a.selfHosted.setupGuide ? `Setup guide:\n${a.selfHosted.setupGuide}` : ""}`
+                :
               `## ${a.name}  [slug: ${a.slug}]\n${a.description}\n` +
               `Price: ${a.priceSummary} (+${Math.round(a.platformFeeRate * 100)}% platform fee)\n` +
               `Limits: timeout ${a.limits.maxTimeoutSeconds ?? "n/a"}s, max concurrent ${a.limits.maxConcurrent ?? "n/a"}, ` +

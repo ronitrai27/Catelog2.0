@@ -33,8 +33,11 @@ export const discover = internalQuery({
     query: v.optional(v.string()),
     tag: v.optional(v.string()),
     limit: v.optional(v.number()),
+    /** cloud = runs on Catelog for credits; self_hosted = free open-source listing the user runs themselves; all = both. */
+    listing: v.optional(v.union(v.literal("cloud"), v.literal("self_hosted"), v.literal("all"))),
   },
   handler: async (ctx, args) => {
+    const listing = args.listing ?? "all";
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 10), 1), MAX_LIMIT);
     const terms = (args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     const tag = args.tag?.trim().toLowerCase();
@@ -46,6 +49,7 @@ export const discover = internalQuery({
 
     const scored = agents
       .filter((a) => !tag || a.tags.includes(tag))
+      .filter((a) => listing === "all" || (listing === "self_hosted") === !!a.selfHosted)
       .map((a) => {
         const name = a.name.toLowerCase();
         const hay = `${name} ${a.slug} ${a.description.toLowerCase()} ${a.tags.join(" ")} ${(a.keyCapabilities ?? []).join(" ").toLowerCase()}`;
@@ -78,7 +82,12 @@ export const discover = internalQuery({
           description: a.description,
           tags: a.tags,
           keyCapabilities: a.keyCapabilities ?? [],
-          price: priceSummary(plan),
+          listing: a.selfHosted ? ("self_hosted" as const) : ("cloud" as const),
+          /** False for self-hosted listings: Catelog never runs them; the user installs them from the repository. */
+          runsOnCatelog: !a.selfHosted,
+          repoUrl: a.openSource?.repoUrl ?? null,
+          runtime: a.openSource?.runtime ?? [],
+          price: a.selfHosted ? "Free (self-hosted, runs on your own machine)" : priceSummary(plan),
           rating: a.ratingAvg ?? 0,
           ratingCount: a.ratingCount ?? 0,
           totalRuns: stats?.totalRuns ?? 0,
@@ -122,6 +131,20 @@ export const schemasBySlugs = internalQuery({
         name: a.name,
         description: a.description,
         tags: a.tags,
+        listing: a.selfHosted ? "self_hosted" : "cloud",
+        runsOnCatelog: !a.selfHosted,
+        // how to install and run a self-hosted listing (Catelog never runs these)
+        selfHosted: a.selfHosted && a.openSource
+          ? {
+              repoUrl: a.openSource.repoUrl,
+              license: a.openSource.license ?? null,
+              runtime: a.openSource.runtime,
+              frameworks: a.openSource.frameworks,
+              installCommand: a.openSource.installCommand ?? null,
+              env: a.openSource.env,
+              setupGuide: (a.openSource.setupGuide ?? "").slice(0, 4000) || null,
+            }
+          : null,
         inputSchemaJson: a.inputSchemaJson,
         outputSchemaJson: a.outputSchemaJson,
         pricing: publicPlan(plan),

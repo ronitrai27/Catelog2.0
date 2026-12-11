@@ -9,7 +9,7 @@ import type { Mode } from "@/chef/mode";
 import { z } from "zod";
 import { chefAuth, chefRateLimit } from "@/chef/gate";
 import { getChefGraph } from "@/chef/graph";
-import { REFUSAL_TEXT, refusalFor, runClassifiers } from "@/chef/guard/node";
+import { REFUSAL_TEXT, guardHistory, refusalFor, runClassifiers } from "@/chef/guard/node";
 import { regexGuard } from "@/chef/guard/regex";
 import { maybeCompact, waitForCompaction } from "@/chef/context/compact";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
@@ -118,6 +118,18 @@ function friendlyError(e: unknown): { message: string; code: string; detail?: st
     out = { code: "UPSTREAM", message: "The chef couldn't reach one of its services. Please try again in a moment." };
   else out = { code: "FAILED", message: "Something went wrong while the chef was working. Please try again." };
   return { ...out, ...(isDev ? { detail: raw.slice(0, 400) } : {}) };
+}
+
+/** Answer text and reasoning-summary text of one streamed instant-model chunk (Responses API blocks, or a plain string). */
+function instantParts(content: unknown): { text: string; reasoning: string } {
+  if (typeof content === "string") return { text: content, reasoning: "" };
+  let text = "";
+  let reasoning = "";
+  for (const b of (Array.isArray(content) ? content : []) as Array<Record<string, unknown>>) {
+    if (b.type === "text" && typeof b.text === "string") text += b.text;
+    else if (b.type === "reasoning" && typeof b.reasoning === "string") reasoning += b.reasoning;
+  }
+  return { text, reasoning };
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ chatId: string }> }) {
@@ -322,10 +334,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   let preGuard: ReturnType<typeof runClassifiers> | undefined;
   if (!isResume && !staleProposal) {
     const vals = snap.values as { messages?: BaseMessage[]; phase?: string; shownAgents?: ShownAgents; mode?: Mode };
-    const lastAi = [...(vals.messages ?? [])].reverse().find((m) => m.type === "ai");
-    const lastAiText = typeof lastAi?.content === "string" ? lastAi.content : "";
     const shownNames = (vals.shownAgents?.agents ?? []).map((a) => a.name);
-    preGuard = runClassifiers(text.slice(0, 4000), lastAiText.slice(-1500), vals.phase ?? "understand", shownNames, vals.mode ?? "chef");
+    preGuard = runClassifiers(text.slice(0, 4000), guardHistory(vals.messages ?? []), vals.phase ?? "understand", shownNames, vals.mode ?? "chef");
     preGuard.catch(() => {});
   }
   const tReady = ms();
@@ -366,6 +376,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       // per-turn path state (the instant model races the guard; its tokens are held until the verdict)
       let path = "pending" as "pending" | "instant" | "dropped";
       let held = "";
+      // the instant model's reasoning summary, held like its tokens until the guard's verdict
+      const thinkId = `think-${replyId}`;
+      let heldThinking = "";
+      let tThinkStart = 0;
+      let thinkingSent = false;
+      const endThinking = () => {
+        if (!tThinkStart || thinkingSent) return;
+        thinkingSent = true;
+        send("reasoning_end", { id: thinkId, durationMs: ms() - tThinkStart });
+      };
+
       let refused = false;
       const tCheck = preGuard ? tGuardStart : ms();
       let tGuard = 0;
@@ -457,6 +478,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           path = "dropped";
           refused = true;
           held = "";
+          heldThinking = "";
           const refusalId = crypto.randomUUID();
           const refusal = refusalFor(e.reason);
           send("message", { id: refusalId, role: "assistant", kind: "refusal", text: refusal, durationMs: ms(), createdAt: Date.now() });
@@ -464,11 +486,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         } else if (e.modelKind === "instant") {
           path = "instant";
           send("trace", { id: "reply", label: "Working", status: "running" });
-          if (held) send("token", { id: replyId, text: held });
+          if (heldThinking) send("reasoning", { id: thinkId, text: heldThinking });
+          heldThinking = "";
+          if (held) {
+            endThinking();
+            send("token", { id: replyId, text: held });
+          }
           held = "";
         } else {
           path = "dropped";
           held = "";
+          heldThinking = "";
           // search on the user's own words while the agent is still thinking. Skipped when no search is needed, and
           // for follow-ups ("yes compare", "compare those 3"): they are about agents already shown, not a new search
           const mode = store.signals?.searchMode ?? "task";
@@ -537,11 +565,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           if (mode === "messages") {
             const [msg, meta] = data;
             if (meta?.langgraph_node !== "instant" || msg?.type !== "ai") continue;
-            const t = typeof msg.content === "string" ? msg.content : "";
+            const { text: t, reasoning } = instantParts(msg.content);
+            if (reasoning) {
+              // the instant model's reasoning summary: shown as "Thinking" once the guard picks the instant path
+              if (!tThinkStart) tThinkStart = ms();
+              if (path === "instant") send("reasoning", { id: thinkId, text: reasoning });
+              else if (path === "pending") heldThinking += reasoning;
+            }
             if (!t) continue;
             if (!tFirstToken) tFirstToken = ms();
-            if (path === "instant") send("token", { id: replyId, text: t });
-            else if (path === "pending") held += t;
+            if (path === "instant") {
+              endThinking();
+              send("token", { id: replyId, text: t });
+            } else if (path === "pending") held += t;
             continue;
           }
 
@@ -558,6 +594,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           }
 
           if (update.finalize && path === "instant") {
+            endThinking();
             const reply = update.finalize.messages?.[0]?.content;
             send("trace", {
               id: "reply",

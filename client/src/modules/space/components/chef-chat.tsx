@@ -116,6 +116,8 @@ export function useChefChat(chatId: string | null) {
    * Never part of the messages, never saved, never sent to the agent.
    */
   const [compaction, setCompaction] = useState<"idle" | "running" | "done">("idle");
+  /** The summary the agent reads after the last compaction (shown when the note is opened). */
+  const [compactionSummary, setCompactionSummary] = useState("");
   const compactionWatch = useRef<AbortController | null>(null);
   const watchCompaction = useCallback(async (cid: string) => {
     compactionWatch.current?.abort();
@@ -125,11 +127,11 @@ export function useChefChat(chatId: string | null) {
       const started = await fetch(`/api/chef/${cid}/compaction?phase=start`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null));
       if (!started?.running) return;
       setCompaction("running");
-      await fetch(`/api/chef/${cid}/compaction?phase=end`, { signal: ac.signal });
+      setCompactionSummary("");
+      const ended = await fetch(`/api/chef/${cid}/compaction?phase=end`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null));
+      // stays up (it can be opened to read the summary) until the next question
+      setCompactionSummary(typeof ended?.summary === "string" ? ended.summary : "");
       setCompaction("done");
-      setTimeout(() => {
-        if (compactionWatch.current === ac) setCompaction("idle");
-      }, 3500);
     } catch {
       if (!ac.signal.aborted) setCompaction("idle");
     }
@@ -548,7 +550,7 @@ export function useChefChat(chatId: string | null) {
     [chatId, send],
   );
 
-  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, saving, compaction, send, stop, rewind, answer, retry, openProposal };
+  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, saving, compaction, compactionSummary, send, stop, rewind, answer, retry, openProposal };
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -800,6 +802,7 @@ export function ChefMessages({
   busy,
   errors,
   compaction,
+  compactionSummary = "",
   onRetry,
   onSelectAgent,
   onAnswer,
@@ -820,6 +823,8 @@ export function ChefMessages({
   errors: Record<string, { message: string; detail?: string }>;
   /** Background compaction state (UI only): a small chip under the messages. */
   compaction?: "idle" | "running" | "done";
+  /** The summary the agent reads after the last compaction: shown when the "compacted" note is opened. */
+  compactionSummary?: string;
   /** Send a failed question again. */
   onRetry: (userMsg: ChatMsg) => void;
   /** The user confirmed an agent in the picker: send this as their message. */
@@ -921,20 +926,26 @@ export function ChefMessages({
           </Message>
         ),
       )}
-      {compaction && compaction !== "idle" && (
-        <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 py-1 text-xs text-muted-foreground">
-          {compaction === "running" ? (
-            <>
-              <span className="size-3 animate-spin rounded-full border-2 border-violet-200 border-t-violet-600" />
-              Compacting earlier messages…
-            </>
-          ) : (
-            <>
-              <Check className="size-3.5 text-violet-600" />
-              Earlier messages compacted
-            </>
-          )}
+      {compaction === "running" && (
+        <div role="status" aria-live="polite" className="mx-auto my-2 w-full max-w-sm">
+          <div className="mb-1.5 text-center text-xs text-muted-foreground">Compacting earlier messages so the chat stays fast…</div>
+          <div className="h-1 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-950">
+            <div className="h-full w-1/3 animate-[chef-compact_1.2s_ease-in-out_infinite] rounded-full bg-violet-500" />
+          </div>
+          <style>{`@keyframes chef-compact { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }`}</style>
         </div>
+      )}
+      {compaction === "done" && (
+        <details role="status" aria-live="polite" className="group mx-auto my-2 w-full max-w-2xl rounded-lg border border-violet-200 bg-violet-50/60 text-xs dark:border-violet-900 dark:bg-violet-950/30">
+          <summary className="flex cursor-pointer list-none items-center justify-center gap-2 px-3 py-2 text-muted-foreground">
+            <Check className="size-3.5 text-violet-600" />
+            Earlier messages compacted
+            {compactionSummary && <span className="text-violet-700 underline-offset-2 group-open:hidden hover:underline dark:text-violet-300">See what Chef remembers</span>}
+          </summary>
+          {compactionSummary && (
+            <div className="whitespace-pre-wrap border-t border-violet-200 px-4 py-3 leading-relaxed text-foreground dark:border-violet-900">{compactionSummary}</div>
+          )}
+        </details>
       )}
       <div ref={end} />
     </div>

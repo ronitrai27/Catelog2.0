@@ -1,10 +1,10 @@
 import type { GraphNode } from "@langchain/langgraph";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { ChefGraphState } from "../state";
 import { nextMode, type Mode } from "../mode";
 import { PIPELINE_SKILL, preloadMessages } from "../skills";
-import { askDecisions, DecisionsError } from "./decisions";
-import { GUARD_QUESTIONS, guardInput } from "./questions";
+import { askDecisions, DecisionsError, mergeResults, warmDecisions, type DecisionInput, type DecisionQuestion } from "./decisions";
+import { GUARD_HISTORY_MESSAGES, SAFETY_QUESTIONS, guardInput, routingQuestions, type HistoryTurn } from "./questions";
 import { decide } from "./router";
 import { chefRequest } from "../tools/context";
 import { CFG } from "../config";
@@ -30,9 +30,6 @@ export function refusalFor(reason: string | undefined): string {
 }
 
 const MAX_CHARS = 4000;
-// Timeouts come from CFG (env): each classifier gets CHEF_GUARD_TIMEOUT_MS and run side by side, so the worst case is
-// one timeout, not two. A failed Decisions call is tried once more (CHEF_GUARD_RETRY_TIMEOUT_MS): a failure after that
-// means the turn is refused.
 
 function lastText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -40,42 +37,66 @@ function lastText(content: unknown): string {
   return "";
 }
 
+/** The last few user and assistant messages with text (tool calls and results left out), oldest first. */
+export function guardHistory(messages: BaseMessage[]): HistoryTurn[] {
+  const out: HistoryTurn[] = [];
+  for (let i = messages.length - 1; i >= 0 && out.length < GUARD_HISTORY_MESSAGES; i--) {
+    const m = messages[i];
+    if (m.type !== "human" && m.type !== "ai") continue;
+    const text = lastText(m.content).trim();
+    if (text) out.unshift({ role: m.type === "human" ? "user" : "assistant", text });
+  }
+  return out;
+}
+
 type Timed<T> = { ok: true; value: T; ms: number } | { ok: false; error: string; ms: number };
+type Result = Awaited<ReturnType<typeof askDecisions>>;
 export type ClassifierResults = {
-  decR: Timed<Awaited<ReturnType<typeof askDecisions>>>;
+  /** Safety answers (with the routing answers merged in when that call worked). A failure here refuses the turn. */
+  decR: Timed<Result>;
+  /** The routing call on its own: a failure only sends the turn to the heavy model. */
+  routeR: Timed<Result>;
 };
 
-const HEDGE_MS = 1200;
+const HEDGE_MS = 1000;
 
 /**
- * One Decisions answer within a hard budget of CFG.guardTimeoutMs in total (never budget + retry). If the first request
- * has not answered after HEDGE_MS, or it failed, a second identical one is started alongside it; the first answer wins.
+ * One Decisions answer within a hard budget of CFG.guardTimeoutMs in total, never budget + retry. If the first request
+ * has not answered after HEDGE_MS, or it failed, a second identical one starts alongside it; the first answer wins
+ * and the other is cancelled.
  */
-function hedgedDecisions(input: string): Promise<Awaited<ReturnType<typeof askDecisions>>> {
+function hedged(input: DecisionInput, questions: DecisionQuestion[]): Promise<Result> {
   const total = CFG.guardTimeoutMs;
   const t0 = Date.now();
+  const cancel = new AbortController();
   return new Promise((resolve, reject) => {
     let started = 0;
     let failed = 0;
     let done = false;
     let hedge: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      done = true;
+      clearTimeout(hedge);
+      cancel.abort();
+    };
     const launch = () => {
       if (done || started >= 2) return;
+      const remaining = total - (Date.now() - t0);
+      if (remaining < 200) return;
       started++;
-      const remaining = Math.max(300, total - (Date.now() - t0));
-      askDecisions(input, GUARD_QUESTIONS, { timeoutMs: remaining }).then(
+      askDecisions(input, questions, { timeoutMs: remaining, signal: cancel.signal }).then(
         (v) => {
-          done = true;
-          clearTimeout(hedge);
+          if (done) return;
+          finish();
           resolve(v);
         },
         (e) => {
+          if (done) return;
           failed++;
-          if (done || failed < started) return;
-          if (started < 2 && Date.now() - t0 < total - 300) launch();
-          else {
-            done = true;
-            clearTimeout(hedge);
+          if (failed < started) return; // the other request is still running
+          launch();
+          if (failed >= started) {
+            finish();
             reject(e);
           }
         },
@@ -86,22 +107,27 @@ function hedgedDecisions(input: string): Promise<Awaited<ReturnType<typeof askDe
   });
 }
 
-/** The Decisions classifier, with a hedged second request. The route starts this before the graph runs. */
-export function runClassifiers(text: string, lastAssistant: string, phase: string, shownAgents: string[] = [], mode: Mode = "chef"): Promise<ClassifierResults> {
-  const timed = async <T>(p: Promise<T>): Promise<Timed<T>> => {
-    const t = Date.now();
-    try {
-      return { ok: true, value: await p, ms: Date.now() - t };
-    } catch (e) {
-      return { ok: false, error: errText(e), ms: Date.now() - t };
-    }
-  };
-  return timed(
-    (async () => {
-      const input = guardInput(text, lastAssistant, phase, shownAgents, mode);
-      return hedgedDecisions(input);
-    })(),
-  ).then((decR) => ({ decR }));
+const timed = async <T,>(p: Promise<T>): Promise<Timed<T>> => {
+  const t = Date.now();
+  try {
+    return { ok: true, value: await p, ms: Date.now() - t };
+  } catch (e) {
+    return { ok: false, error: errText(e), ms: Date.now() - t };
+  }
+};
+
+/**
+ * The guard's two Decisions requests, side by side and each hedged: safety (decides blocking) and routing.
+ * Both read the same input: the last few messages in the API's conversation format. The route starts this before
+ * the graph runs.
+ */
+export function runClassifiers(text: string, history: HistoryTurn[], phase: string, shownAgents: string[] = [], mode: Mode = "chef"): Promise<ClassifierResults> {
+  void warmDecisions();
+  const input = guardInput(text, history, phase, shownAgents, mode);
+  return Promise.all([timed(hedged(input, SAFETY_QUESTIONS)), timed(hedged(input, routingQuestions(mode)))]).then(([safety, routeR]) => ({
+    decR: safety.ok && routeR.ok ? { ...safety, value: mergeResults(safety.value, routeR.value) as Result } : safety,
+    routeR,
+  }));
 }
 
 const errText = (e: unknown) => (e instanceof DecisionsError || e instanceof Error ? e.message : "unknown error");
@@ -114,17 +140,16 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const started = Date.now();
   const msgs = state.messages;
   const human = [...msgs].reverse().find((m) => m.type === "human");
-  const lastAssistant = [...msgs].reverse().find((m) => m.type === "ai");
   const text = lastText(human?.content).slice(0, MAX_CHARS);
 
   // usually already started by the route while the thread was loading; otherwise start it now
   const early = chefRequest.getStore()?.preGuard;
   const shown = (state.shownAgents?.agents ?? []).map((a) => a.name);
-  const { decR } = await (early ?? runClassifiers(text, lastText(lastAssistant?.content).slice(-1500), state.phase, shown, state.mode ?? "chef"));
+  const { decR, routeR } = await (early ?? runClassifiers(text, guardHistory(msgs.slice(0, msgs.lastIndexOf(human as BaseMessage))), state.phase, shown, state.mode ?? "chef"));
   const dec = decR.ok ? ({ status: "fulfilled", value: decR.value } as const) : ({ status: "rejected", reason: new Error(decR.error) } as const);
   const decisions = dec.status === "fulfilled" ? dec.value : null;
 
-  const d = decide({ decisions }, state.phase);
+  const d = decide({ decisions, routingFailed: !routeR.ok }, state.phase);
   const store = chefRequest.getStore();
   if (store) store.signals = d.signals;
   // the mode for this turn: a refused turn changes nothing; otherwise code decides from the guard's answers
@@ -150,7 +175,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
       verdict: { action: d.action, reason: d.reason, model: d.model, hardened: d.hardened, refused: d.refused },
       signals: d.signals,
       decisions: decR.ok
-        ? { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, scores: d.scores }
+        ? { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, scores: d.scores, routing: routeR.ok ? { ms: routeR.ms } : { ms: routeR.ms, error: routeR.error } }
         : { model: process.env.DECISIONS_MODEL ?? "gpt-6-luna", ms: decR.ms, error: decR.error },
       timeoutMs: CFG.guardTimeoutMs,
     },
@@ -172,13 +197,13 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   // Console: the input guardrails result, one line.
   const n = (v: number | null | undefined) => (v === null || v === undefined ? "–" : v > 0 && v < 0.01 ? v.toFixed(3) : String(Math.round(v * 100) / 100));
   const sc = d.scores;
-  store?.timing?.add("🧭", "decisions", decR.ms);
+  store?.timing?.add("🧭", "decisions", Math.max(decR.ms, routeR.ms));
   console.log(
     `🛡️ ${state.chatId.slice(0, 8)} ${d.action === "block" ? `⛔ BLOCK ${d.reason}` : `✅ ALLOW → ${d.model}${d.hardened ? " 🔒" : ""} (${d.reason})`}` +
-      ` │ jailbreak ${n(sc?.jailbreak)} · hijack ${n(sc?.hijack)} · topic ${n(sc?.onTopic)} · sensitive ${n(sc?.sensitive)}` +
-      ` │ chat ${n(sc?.chitchat)} · tools ${n(sc?.needsTools)}` +
+      ` │ jailbreak ${n(sc?.jailbreak)} · hijack ${n(sc?.hijack)} · sensitive ${n(sc?.sensitive)}` +
+      ` │ chat ${n(sc?.chitchat)} · complex ${n(sc?.complex)}` +
       ` │ mode ${modeChanged ? `${before}→${mode}` : mode}` +
-      ` │ 🧭 ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`}` +
+      ` │ 🧭 safety ${decR.ok ? `${decR.ms}ms` : `✗ ${decR.error}`} · routing ${routeR.ok ? `${routeR.ms}ms` : `✗ ${routeR.error}`}` +
       (d.refused?.length ? ` │ ❔ refused ${d.refused.join(",")}` : ""),
   );
 
@@ -194,7 +219,7 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
         messageIndex: msgs.length - 1,
         jailbreak: d.scores?.jailbreak ?? 0,
         hijack: d.scores?.hijack ?? 0,
-        inScope: d.scores?.onTopic ?? 0,
+        inScope: 1, // off-topic is no longer judged: it never blocks
         route: (d.scores?.chitchat ?? 0) >= 0.5 ? ("chitchat" as const) : ("task" as const),
         routeConfidence: 1,
         action: d.action === "block" ? ("block" as const) : d.refused.length ? ("uncertain" as const) : ("allow" as const),

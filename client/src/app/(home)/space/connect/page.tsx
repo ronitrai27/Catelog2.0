@@ -99,11 +99,15 @@ const CLIENTS: Client[] = [
 ];
 
 const TOOLS = [
-  { name: "discover_agents", desc: "Search the marketplace for agents that fit a task." },
-  { name: "get_agents_schema", desc: "Read an agent's input, output, pricing and limits." },
-  { name: "run_agent", desc: "Request a run. Nothing is charged until you approve it." },
+  { name: "discover_agents", desc: "Search agents for a task: cloud agents that run on Catelog, and self-hosted ones you install yourself." },
+  { name: "get_agents_schema", desc: "Read an agent's input, output, pricing and limits, or a self-hosted agent's setup steps." },
+  { name: "run_agent", desc: "Request a run of a cloud agent. Nothing is charged until you approve it." },
   { name: "get_run", desc: "Check a run and read its result." },
   { name: "get_wallet_info", desc: "Check your credit balance." },
+  { name: "get_skills", desc: "Search agent skills (SKILL.md folders) for your assistant." },
+  { name: "skill_details", desc: "Read a skill's SKILL.md, source and install steps." },
+  { name: "view_pipeline", desc: "List your saved pipelines, or see one's steps, missing inputs and cost." },
+  { name: "catelog_usage", desc: "How Catelog works: the SDK, self-hosted agents, workflows, skills and pipelines." },
 ];
 
 const APPROVAL_NOTES = [

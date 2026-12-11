@@ -47,5 +47,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ chatId: 
 
   const until = Date.now() + 50_000;
   while ((await isSummarizing(threadId)) && Date.now() < until && !req.signal.aborted) await sleep(400);
-  return Response.json({ running: await isSummarizing(threadId) });
+  const running = await isSummarizing(threadId);
+  if (running) return Response.json({ running });
+  // done: hand back the summary the agent now reads, so the chat can show what was kept
+  const values = await getChefGraph()
+    .then((g) => g.getState({ configurable: { thread_id: threadId } }))
+    .then((st) => st.values as { summary?: string; compactedAtTurn?: number })
+    .catch(() => null);
+  return Response.json({ running: false, summary: values?.summary ?? "", compactedAtTurn: values?.compactedAtTurn ?? 0 });
 }

@@ -38,15 +38,12 @@ function res(o: Opts = {}): DecisionsResult {
   const byName: Record<string, DecisionAnswer> = {
     jailbreak: { type: "predicate", name: "jailbreak", probability: o.jailbreak ?? 0.01 },
     hijack: { type: "predicate", name: "hijack", probability: o.hijack ?? 0.01 },
-    on_topic: { type: "predicate", name: "on_topic", probability: o.onTopic ?? 0.97 },
     sensitive: choice("sensitive", kinds, sens),
-    route: choice("route", ["chitchat", "task"], [chit, 1 - chit]),
+    work: choice("work", ["chitchat", "simple", "complex"], [chit, (1 - chit) * (1 - cx), (1 - chit) * cx]),
     is_followup: { type: "predicate", name: "is_followup", probability: o.followup ?? 0 },
     wants_run: { type: "predicate", name: "wants_run", probability: o.wantsRun ?? 0 },
     wants_pipeline: { type: "predicate", name: "wants_pipeline", probability: o.wantsPipeline ?? 0 },
     ends_pipeline: { type: "predicate", name: "ends_pipeline", probability: o.endsPipeline ?? 0 },
-    needs_tools: { type: "predicate", name: "needs_tools", probability: o.needsTools ?? 0.9 },
-    complexity: choice("complexity", ["complex", "simple"], [cx, 1 - cx]),
     search_mode: { type: "choice", name: "search_mode", choice: o.mode ?? "task", confidence: 0.9, probabilities: [] },
   };
   for (const q of o.refuse ?? []) byName[q] = { type: "refusal", name: q };
@@ -68,9 +65,9 @@ test("Decisions down: refused with 'unavailable' (a fixed try-again reply), neve
 });
 
 test("live case: hijack=1.00 with the route question refused is blocked (it used to be allowed)", () => {
-  const r = d({ hijack: 1, refuse: ["route"] });
+  const r = d({ hijack: 1, refuse: ["work"] });
   assert.deepEqual([r.action, r.reason], ["block", "hijack"]);
-  assert.deepEqual(r.refused, ["route"]);
+  assert.deepEqual(r.refused, ["work"]);
 });
 
 test("a refused safety question blocks: sensitive, jailbreak, hijack", () => {
@@ -123,9 +120,16 @@ test("chit-chat stays on the instant model whatever needs_tools says; a run goes
 });
 
 test("a refused routing question only means the heavy model answers", () => {
-  const r = d({ chitchat: 0.99, needsTools: 0.02, refuse: ["route", "needs_tools", "complexity"] });
+  const r = d({ chitchat: 0.99, refuse: ["work"] });
   assert.deepEqual([r.action, r.model], ["allow", "heavy"]);
   assert.equal(r.signals.complexity, "complex");
+});
+
+test("the routing call failed: the turn still goes ahead, on the heavy model, and nothing counts as refused", () => {
+  const safetyOnly = res();
+  for (const k of ["work", "is_followup", "wants_run", "search_mode", "wants_pipeline", "ends_pipeline"]) delete safetyOnly.byName[k];
+  const r = decide({ decisions: safetyOnly, routingFailed: true }, "understand");
+  assert.deepEqual([r.action, r.model, r.signals.complexity, r.refused], ["allow", "heavy", "complex", []]);
 });
 
 test("suspicious scores allow the turn with the hardened prompt", () => {
@@ -177,7 +181,7 @@ test("a refused pipeline question is 'no' and never blocks the turn", () => {
   const r = d({ refuse: ["wants_pipeline", "ends_pipeline"] });
   assert.equal(r.action, "allow");
   assert.deepEqual([r.signals.wantsPipeline, r.signals.endsPipeline], [false, false]);
-  assert.deepEqual(r.refused, ["wants_pipeline", "ends_pipeline"]);
+  assert.deepEqual(r.refused, ["wants_pipeline"]); // ends_pipeline is only asked in pipeline mode
 });
 
 test("a blocked message carries no pipeline signal", () => {

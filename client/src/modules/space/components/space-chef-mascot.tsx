@@ -379,7 +379,6 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
               {/* Outer ring (Cloudflare-style) */}
               {/* Outer ring: grey border, rounded-md */}
               <div className="relative rounded-md! border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900/40 p-1.5 transition-colors duration-200 focus-within:border-neutral-400 dark:focus-within:border-neutral-500">
-                <RingRun />
                 <div className="relative group rounded-sm! border border-border/80 dark:border-neutral-800 bg-white dark:bg-neutral-900 pl-4 pr-1.5 py-2 2xl:py-2.5 shadow-2xs transition-all duration-200 focus-within:border-neutral-400 dark:focus-within:border-neutral-600 focus-within:bg-background focus-within:shadow-xs flex items-center gap-2">
                   <input
                     ref={inputRef}
@@ -435,6 +434,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
               busy={chat.busy}
               errors={chat.errors}
               compaction={chat.compaction}
+              compactionSummary={chat.compactionSummary}
               onRetry={chat.retry}
               onSelectAgent={sendMessage}
               onRewind={handleRewind}
@@ -489,14 +489,3 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
   );
 }
 
-
-/** A purple light that runs around the input's ring in random shades, vanishes, and comes back in new ones. */
-function RingRun() {
-  const pick = () => {
-    const h = 255 + Math.floor(Math.random() * 50); // violet to magenta
-    const c = (l: number) => `hsl(${h + Math.floor(Math.random() * 20) - 10} ${70 + Math.floor(Math.random() * 25)}% ${l + Math.floor(Math.random() * 10)}%)`;
-    return { "--ring-c1": c(75), "--ring-c2": c(62), "--ring-c3": c(52) } as React.CSSProperties;
-  };
-  const [style, setStyle] = useState<React.CSSProperties>(() => ({ "--ring-c1": "hsl(265 80% 78%)", "--ring-c2": "hsl(270 80% 65%)", "--ring-c3": "hsl(275 80% 55%)" }) as React.CSSProperties);
-  return <span aria-hidden className="ring-run" style={style} onAnimationIteration={() => setStyle(pick())} />;
-}

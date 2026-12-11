@@ -235,6 +235,11 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
     console.log(
       `🧹 ${chatId.slice(0, 8)} ✅ done ${Date.now() - started}ms │ ${result.points} points · removed ${old.length} msgs · ${transcript.length} → ${result.text.length} chars`,
     );
+    // the exact text the agent reads from now on in place of the removed messages
+    console.log(
+      `🧹 ${chatId.slice(0, 8)} 📝 summary the agent will use (turn ${turnCount}, last ${KEEP_TURNS} turns kept verbatim):\n` +
+        `┌──────────────────────────────────────────\n${result.text.replace(/^/gm, "│ ")}\n└──────────────────────────────────────────`,
+    );
   } finally {
     summarizing.delete(config.configurable.thread_id);
     if (redis) await redis.del(marker, lock).catch(() => {});

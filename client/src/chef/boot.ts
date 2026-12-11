@@ -2,7 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import { getRedis } from "@/lib/redis/client";
 import { getChefGraphInfo } from "./graph";
-import { decisionsKey } from "./guard/decisions";
+import { decisionsKey, warmDecisions } from "./guard/decisions";
 import { CFG } from "./config";
 
 type Check = { name: string; status: "ok" | "warn" | "fail"; detail: string; ms?: number };
@@ -38,6 +38,12 @@ async function run(): Promise<void> {
 
   // 2. everything else in parallel
   const others = await Promise.all([
+    timed("decisions warm-up", async () => {
+      // opens the TLS connection now, so the first user's guard call does not pay the ~1.4s handshake
+      if (!decisionsKey()) return { status: "warn", detail: "skipped: no OpenAI key" };
+      await warmDecisions();
+      return { detail: "connection to the Decisions API is open" };
+    }),
     timed("postgres pool", async () => {
       const info = await getChefGraphInfo().catch(() => null);
       if (!info?.pool) return { status: "warn", detail: "no Postgres pool (memory checkpoints)" };

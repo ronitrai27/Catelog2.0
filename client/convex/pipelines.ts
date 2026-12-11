@@ -157,6 +157,21 @@ export const summary = query({
   handler: async (ctx, { pipelineId }) => summaryCore(await reader(ctx), await me(ctx), pipelineId),
 });
 
+/** MCP: a user's saved pipelines, most recently edited first (the MCP server passes the signed-in user's id). */
+export const listForUser = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const rows = await ctx.db.query("pipelines").withIndex("by_user_updated", (q) => q.eq("userId", userId)).order("desc").take(25);
+    return rows.map((p) => ({ id: p._id as string, name: p.name, stepCount: p.steps.length, updatedAt: p.updatedAt }));
+  },
+});
+
+/** MCP: one pipeline as the chat agent reads it (steps, inputs, what is missing, maximum cost). */
+export const summaryForUser = internalQuery({
+  args: { userId: v.string(), pipelineId: v.string() },
+  handler: async (ctx, { userId, pipelineId }) => summaryCore(await reader(ctx), userId, pipelineId),
+});
+
 /** The run payload of a saved pipeline, typed on the server. Used by `temporal.startSaved` (the chat's Run button). */
 export const runPayload = internalQuery({
   args: { pipelineId: v.string(), userId: v.string() },

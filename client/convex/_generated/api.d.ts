@@ -29,6 +29,7 @@ import type * as lib_pipelineIO from "../lib/pipelineIO.js";
 import type * as lib_pipelineOps from "../lib/pipelineOps.js";
 import type * as mcpAgents from "../mcpAgents.js";
 import type * as mcpRuns from "../mcpRuns.js";
+import type * as mcpSkills from "../mcpSkills.js";
 import type * as n8nAgents from "../n8nAgents.js";
 import type * as pipeline from "../pipeline.js";
 import type * as pipelineRuns from "../pipelineRuns.js";
@@ -71,6 +72,7 @@ declare const fullApi: ApiFromModules<{
   "lib/pipelineOps": typeof lib_pipelineOps;
   mcpAgents: typeof mcpAgents;
   mcpRuns: typeof mcpRuns;
+  mcpSkills: typeof mcpSkills;
   n8nAgents: typeof n8nAgents;
   pipeline: typeof pipeline;
   pipelineRuns: typeof pipelineRuns;

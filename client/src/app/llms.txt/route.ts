@@ -36,7 +36,7 @@ export async function GET() {
     "## Use Catelog from an AI assistant (MCP)",
     "",
     MCP_URL ? `- MCP server (streamable HTTP, OAuth): ${MCP_URL}` : "- MCP server: streamable HTTP with OAuth sign-in",
-    "- Tools: `discover_agents` (search), `get_agents_schema` (input/output schema and pricing), `run_agent` (request a run), `get_run` (status and output), `get_wallet_info` (balance)",
+    "- Tools: `discover_agents` (search cloud and self-hosted agents), `get_agents_schema` (input/output schema and pricing, or setup steps), `run_agent` (request a run of a cloud agent), `get_run` (status and output), `get_wallet_info` (balance), `get_skills` and `skill_details` (agent skills), `view_pipeline` (your saved pipelines), `catelog_usage` (how Catelog works)",
     "- Workflow: discover_agents -> get_agents_schema -> run_agent -> user approves in Catelog -> get_run returns the output",
     "",
   ];

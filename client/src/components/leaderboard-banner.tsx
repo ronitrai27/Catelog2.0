@@ -1,50 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Crown, Trophy } from "lucide-react";
+import { ArrowRight, Medal } from "lucide-react";
+import { CardDitherBackground } from "@/components/ui/card-dither-background";
 
-/** Violet, interactive "View Leaderboard" card for the sidebar footer. */
+/**
+ * "View Leaderboard" card for the sidebar footer. Same build as the Agent Space card next to it: a plain top
+ * (white, or neutral-900 in dark mode) fading into an animated pixel dither, here in purple.
+ */
 export function LeaderboardBanner() {
   return (
     <Link
       href="/leaderboard"
-      className="group/lb relative flex h-full flex-col overflow-hidden rounded-lg border border-violet-200 bg-gradient-to-br from-white via-white to-violet-100 px-3 py-4 text-black shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-300/40 active:translate-y-0"
+      className="group/lb relative flex h-full flex-col overflow-hidden rounded-lg border border-violet-200/90 bg-white px-3 py-4 shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-300/30 active:translate-y-0 dark:border-violet-950 dark:bg-neutral-900 dark:hover:shadow-violet-950/50"
     >
-      {/* shimmer sweep on hover */}
-      <span
+      {/* pixel dither: plain at the top, purple pixels from the middle down */}
+      <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/70 opacity-0 blur-sm transition-all duration-700 group-hover/lb:left-[120%] group-hover/lb:opacity-100"
-      />
-
-      {/* single vector: an outlined trophy */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 64 64"
-        className="pointer-events-none absolute -right-2 -bottom-3 size-24 text-violet-400/45 transition-transform duration-500 group-hover/lb:scale-110 group-hover/lb:-rotate-6"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{
+          maskImage: "linear-gradient(to bottom, transparent 0%, transparent 28%, black 70%, black 100%)",
+          WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, transparent 28%, black 70%, black 100%)",
+        }}
       >
-        <path d="M20 10h24v14a12 12 0 0 1-24 0V10Z" fill="currentColor" fillOpacity="0.18" />
-        <path d="M20 14h-6a6 6 0 0 0 6 10M44 14h6a6 6 0 0 1-6 10" />
-        <path d="M32 36v8M24 52h16M26 52l2-8h8l2 8" />
-        <path d="M32 16l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6Z" fill="currentColor" fillOpacity="0.5" />
-      </svg>
+        <CardDitherBackground tone="violet" />
+      </div>
 
       <div className="relative z-10 flex flex-col">
-        <div className="mb-1 flex items-center gap-1.5 text-black">
-          <Trophy className="size-3.5 transition-transform duration-300 group-hover/lb:-rotate-12 group-hover/lb:scale-125" />
-          <span className="text-sm font-semibold tracking-tight">
-            Leaderboard
-          </span>
-          <Crown className="size-3 text-black opacity-0 transition-all duration-300 group-hover/lb:-translate-y-0.5 group-hover/lb:opacity-100" />
+        <div className="mb-1 flex items-center gap-1.5 text-neutral-900 dark:text-neutral-100">
+          <Medal className="size-3.5 text-violet-600 transition-transform duration-300 group-hover/lb:-rotate-12 dark:text-violet-400" />
+          <span className="text-sm font-semibold tracking-tight">Leaderboard</span>
         </div>
-        <p className="mb-3 text-[12px] leading-snug text-black">
-          See the top performing agents this week.
-        </p>
-        <span className="mx-auto flex w-fit items-center justify-center gap-1.5 rounded-lg bg-black px-4 py-1.5 text-[10px] font-medium text-white shadow-xs transition-all">
+        <p className="mb-3 text-[12px] leading-snug text-neutral-800 dark:text-neutral-300">See the top performing agents this week.</p>
+        <span className="mx-auto flex w-fit items-center justify-center gap-1.5 rounded-lg bg-neutral-900 px-4 py-1.5 text-[10px] font-medium text-white shadow-xs transition-all group-hover/lb:bg-black dark:bg-white dark:text-neutral-900 dark:group-hover/lb:bg-neutral-100">
           View Leaderboard
           <ArrowRight className="size-3 transition-transform group-hover/lb:translate-x-0.5" />
         </span>

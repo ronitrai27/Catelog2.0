@@ -145,8 +145,34 @@ mcpRoute("/mcp/discover-agents", async (ctx, b) =>
     query: typeof b.query === "string" ? b.query.slice(0, 200) : undefined,
     tag: typeof b.tag === "string" ? b.tag.slice(0, 50) : undefined,
     limit: typeof b.limit === "number" ? b.limit : undefined,
+    listing: b.listing === "cloud" || b.listing === "self_hosted" ? b.listing : "all",
   }),
 );
+
+// ── MCP server: agent skills (free listings) ────────────────────────────────
+//   POST /mcp/skills          { query?, category?, limit? }
+//   POST /mcp/skill-details   { slug }   → the skill, or { found: false }
+mcpRoute("/mcp/skills", async (ctx, b) =>
+  ctx.runQuery(internal.mcpSkills.search, {
+    query: typeof b.query === "string" ? b.query.slice(0, 200) : undefined,
+    category: typeof b.category === "string" ? b.category.slice(0, 50) : undefined,
+    limit: typeof b.limit === "number" ? b.limit : undefined,
+  }),
+);
+mcpRoute("/mcp/skill-details", async (ctx, b) => {
+  const skill = typeof b.slug === "string" ? await ctx.runQuery(internal.mcpSkills.details, { slug: b.slug.slice(0, 100) }) : null;
+  return skill ? { found: true, skill } : { found: false };
+});
+
+// ── MCP server: the signed-in user's saved pipelines ────────────────────────
+//   POST /mcp/pipelines   { userId, pipelineId? }  → list (no id) or one pipeline's view
+mcpRoute("/mcp/pipelines", async (ctx, b) => {
+  if (typeof b.userId !== "string" || !b.userId) return { ok: false, code: "UNAUTHENTICATED", message: "Not signed in." };
+  if (typeof b.pipelineId === "string" && b.pipelineId) {
+    return ctx.runQuery(internal.pipelines.summaryForUser, { userId: b.userId, pipelineId: b.pipelineId.slice(0, 64) });
+  }
+  return { ok: true, pipelines: await ctx.runQuery(internal.pipelines.listForUser, { userId: b.userId }) };
+});
 
 mcpRoute("/mcp/agent-schemas", async (ctx, b) => {
   const r = (await ctx.runQuery(internal.mcpAgents.schemasBySlugs, {

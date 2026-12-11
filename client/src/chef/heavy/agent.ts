@@ -311,8 +311,9 @@ function heavyModel(reasoning: boolean, tier: "heavy" | "instant" = "heavy"): Ch
       streaming: true,
       promptCacheKey: `chef-agent-${tier}`,
       ...(reasoning
-        ? // a short reasoning summary is what the "Thinking" bubble shows
-          { useResponsesApi: true, reasoning: { effort: "low" as const, summary: "auto" as const } }
+        ? // a short reasoning summary is what the "Thinking" bubble shows. gpt-6-luna (the instant tier) does not
+          // reason at all on "low", so that tier uses CFG.instantEffort
+          { useResponsesApi: true, reasoning: { effort: tier === "instant" ? CFG.instantEffort : ("low" as const), summary: "auto" as const } }
         : tier === "instant"
           ? // tools + reasoning effort are only accepted on the Responses API
             { useResponsesApi: true, reasoning: { effort: "low" as const } }

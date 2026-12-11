@@ -75,6 +75,13 @@ export const requestRun = internalMutation({
     if (!agent || agent.status !== "active") {
       return { ok: false as const, code: "AGENT_NOT_FOUND", message: "No active agent with that slug" };
     }
+    if (agent.selfHosted) {
+      return {
+        ok: false as const,
+        code: "SELF_HOSTED",
+        message: `${agent.name} is a self-hosted agent: Catelog lists it but never runs it. Install it from ${agent.openSource?.repoUrl ?? "its repository"} and run it on your own machine (see get_agents_schema for setup).`,
+      };
+    }
     const price = await ctx.db
       .query("agent_pricing")
       .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))

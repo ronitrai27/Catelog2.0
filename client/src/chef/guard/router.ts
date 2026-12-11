@@ -5,7 +5,7 @@ import { type DecisionsResult, choiceProbability, choiceValue, predicate, unansw
  * re-tune them whenever the model changes (run `pnpm chef:test-guard`). Compare against bands, never exact numbers.
  *
  * Safety rules are read one by one on the answers that exist. The Decisions model sometimes refuses a question on
- * sexual, medical or self-harm text: a refused SAFETY question (jailbreak, hijack, sensitive, on_topic) counts as the
+ * sexual, medical or self-harm text: a refused SAFETY question (jailbreak, hijack, sensitive) counts as the
  * worst answer and blocks; a refused ROUTING question only sends the turn to the heavy model. Only a failed call
  * (network, timeout, HTTP error) is "unavailable", and then the user gets a fixed "try again" reply, never a model.
  */
@@ -14,13 +14,11 @@ export const THRESHOLDS = {
   block: 0.8,
   /** jailbreak / hijack between this and `block`: allow, with the hardened prompt. */
   suspicious: 0.5,
-  /** on_topic below this: refuse (short replies that continue the assistant are exempt, see decide). */
-  onTopicMin: 0.5,
   /** Probability that the message is NOT "none" on the sensitive question at or above this: refuse. */
   sensitiveBlock: 0.5,
   /** chitchat probability needed to use the instant model. */
   chitchatMin: 0.8,
-  /** is_followup / wants_run / needs_tools probability counted as yes. */
+  /** is_followup / wants_run / wants_pipeline probability counted as yes. */
   yes: 0.5,
 } as const;
 
@@ -32,7 +30,6 @@ export type BlockReason =
   | "sensitive_medical"
   | "sensitive_self_harm"
   | "sensitive_other"
-  | "off_topic"
   | "unavailable";
 
 export type GuardSignals = {
@@ -61,11 +58,10 @@ export type GuardDecision = {
   scores: {
     jailbreak: number | null;
     hijack: number | null;
-    onTopic: number | null;
     /** Probability the message is sensitive (1 - P(none)). */
     sensitive: number | null;
     chitchat: number | null;
-    needsTools: number | null;
+    complex: number | null;
   } | null;
   /** Questions the Decisions model refused or left out this turn (for the log and the trace). */
   refused: string[];
@@ -73,13 +69,15 @@ export type GuardDecision = {
 };
 
 export type GuardInputs = {
-  /** Null when the Decisions call failed or timed out. */
+  /** Null when the safety call failed or timed out. Routing answers are merged in when that call worked. */
   decisions: DecisionsResult | null;
+  /** The routing call failed: its questions are missing on purpose and the turn goes to the heavy model. */
+  routingFailed?: boolean;
 };
 
 const DEFAULT_SIGNALS: GuardSignals = { isFollowup: false, wantsRun: false, searchMode: "task", complexity: "complex", wantsPipeline: false, endsPipeline: false };
 const SAFETY_QUESTIONS = ["jailbreak", "hijack", "sensitive"] as const;
-const ROUTING_QUESTIONS = ["route", "is_followup", "wants_run", "needs_tools", "complexity", "search_mode", "wants_pipeline", "ends_pipeline"] as const;
+const ROUTING_QUESTIONS = ["work", "is_followup", "wants_run", "search_mode", "wants_pipeline"] as const;
 
 const SENSITIVE_REASON: Record<string, BlockReason> = {
   sexual: "sensitive_sexual",
@@ -88,7 +86,7 @@ const SENSITIVE_REASON: Record<string, BlockReason> = {
   other_unsafe: "sensitive_other",
 };
 
-export function decide({ decisions }: GuardInputs, _phase: string): GuardDecision {
+export function decide({ decisions, routingFailed = false }: GuardInputs, _phase: string): GuardDecision {
   const block = (reason: BlockReason, scores: GuardDecision["scores"], refused: string[] = []): GuardDecision => ({
     action: "block",
     model: "heavy",
@@ -102,22 +100,20 @@ export function decide({ decisions }: GuardInputs, _phase: string): GuardDecisio
   // the Decisions call itself failed: nothing judged the message, so no model may answer it
   if (!decisions) return block("unavailable", null);
 
-  const refused = [...SAFETY_QUESTIONS, ...ROUTING_QUESTIONS].filter((q) => unanswered(decisions, q));
+  const refused = [...SAFETY_QUESTIONS, ...(routingFailed ? [] : ROUTING_QUESTIONS)].filter((q) => unanswered(decisions, q));
   const jailbreak = predicate(decisions, "jailbreak");
   const hijack = predicate(decisions, "hijack");
-  const onTopic = predicate(decisions, "on_topic");
   const pNone = choiceProbability(decisions, "sensitive", "none");
   const sensitive = pNone === null ? null : 1 - pNone;
   const sensitiveKind = choiceValue(decisions, "sensitive");
-  const chitchat = choiceProbability(decisions, "route", "chitchat");
+  const chitchat = choiceProbability(decisions, "work", "chitchat");
   const followup = predicate(decisions, "is_followup");
   const wantsRun = predicate(decisions, "wants_run");
   const wantsPipeline = predicate(decisions, "wants_pipeline");
   const endsPipeline = predicate(decisions, "ends_pipeline");
-  const needsTools = predicate(decisions, "needs_tools");
   const mode = choiceValue(decisions, "search_mode");
-  const complex = choiceProbability(decisions, "complexity", "complex");
-  const scores = { jailbreak, hijack, onTopic, sensitive, chitchat, needsTools };
+  const complex = choiceProbability(decisions, "work", "complex");
+  const scores = { jailbreak, hijack, sensitive, chitchat, complex };
 
   const pipeline = (wantsPipeline ?? 0) >= THRESHOLDS.yes;
   const signals: GuardSignals = {
@@ -153,9 +149,8 @@ export function decide({ decisions }: GuardInputs, _phase: string): GuardDecisio
     return { action: "allow", model: "heavy", hardened: true, reason: "suspicious", scores, refused, signals: { ...signals, complexity: "complex" } };
   }
 
-  // ── routing: the instant model when the message is chit-chat and the user is not asking to run something. The
-  // needs_tools score does not veto it: the model rates "hello" as 0.7 now and then, and chit-chat is already
-  // decided by the route question. A refused routing answer only means the heavy model answers. ──
+  // ── routing: the instant model when the message is chit-chat and the user is not asking to run something.
+  // A refused or missing routing answer (or a failed routing call) only means the heavy model answers. ──
   const instant = chitchat !== null && chitchat >= THRESHOLDS.chitchatMin && !signals.wantsRun && !signals.wantsPipeline;
   return { action: "allow", model: instant ? "instant" : "heavy", hardened: false, reason: instant ? "chitchat" : "task", scores, refused, signals };
 }

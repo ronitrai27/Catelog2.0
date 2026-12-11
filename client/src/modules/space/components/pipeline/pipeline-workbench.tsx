@@ -2,7 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import { ExternalLink, Play, Square, X } from "lucide-react";
+import { CloudAlert, CloudCheck, CloudUpload, ExternalLink, Play, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,8 @@ export function PipelineWorkbench({ pipelineId, chatId, onClose }: { pipelineId:
   const [draft, setDraft] = useState<{ name: string; steps: Step[] } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** Save status for the header: an edit waits SAVE_DELAY, then is written; Chef's own edits are already saved. */
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const canvas = useRef<CanvasHandle | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<{ name: string; steps: Step[] } | null>(null);
@@ -92,9 +94,12 @@ export function PipelineWorkbench({ pipelineId, chatId, onClose }: { pipelineId:
     const next = pending.current;
     if (!next) return;
     pending.current = null;
+    setSaveState("saving");
     try {
       await save({ id: pipelineId as never, name: next.name, steps: next.steps.map(toSaved) });
+      if (!pending.current) setSaveState("saved");
     } catch (err) {
+      setSaveState("error");
       toast.error(errText(err, "Could not save the pipeline."));
     } finally {
       // the subscription brings the saved document back; drop the draft unless the user kept typing
@@ -106,6 +111,7 @@ export function PipelineWorkbench({ pipelineId, chatId, onClose }: { pipelineId:
     (next: { name: string; steps: Step[] }) => {
       setDraft(next);
       pending.current = next;
+      setSaveState("saving");
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void flush(), SAVE_DELAY);
     },
@@ -195,6 +201,7 @@ export function PipelineWorkbench({ pipelineId, chatId, onClose }: { pipelineId:
         }
         actions={
           <>
+            {saved && <SaveStatus state={saveState} />}
             <a
               href={`/space/pipeline?p=${pipelineId}`}
               target="_blank"
@@ -300,5 +307,25 @@ function PanelShell({
       </div>
       {children}
     </div>
+  );
+}
+
+/** Cloud icon in the header: the user sees that every agent added, removed or edited is kept. */
+function SaveStatus({ state }: { state: "saved" | "saving" | "error" }) {
+  const label = state === "saving" ? "Saving…" : state === "error" ? "Not saved" : "Saved";
+  const Icon = state === "saving" ? CloudUpload : state === "error" ? CloudAlert : CloudCheck;
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      title={state === "saved" ? "All changes are saved" : state === "saving" ? "Saving your changes" : "Could not save. Your next edit tries again."}
+      className={
+        "inline-flex h-8 items-center gap-1.5 px-1.5 text-xs font-medium transition-colors " +
+        (state === "error" ? "text-red-600 dark:text-red-400" : "text-muted-foreground")
+      }
+    >
+      <Icon className={"size-4" + (state === "saving" ? " animate-pulse text-violet-600 dark:text-violet-400" : "")} />
+      {label}
+    </span>
   );
 }

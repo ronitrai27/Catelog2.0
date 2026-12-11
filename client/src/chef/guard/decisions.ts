@@ -14,6 +14,8 @@ export type ChoiceQuestion = {
   choices: { value: string; description?: string }[];
 };
 export type DecisionQuestion = PredicateQuestion | ChoiceQuestion;
+/** Shared evidence: plain text, or the conversation as messages (the API's own format). */
+export type DecisionInput = string | { role: "developer" | "user" | "assistant"; content: string }[];
 
 export type DecisionAnswer =
   | { type: "predicate"; name: string | null; probability: number }
@@ -37,9 +39,9 @@ export function decisionsKey(): string | undefined {
 
 /** One request, many questions. Throws DecisionsError on any failure, refusal-only body or timeout. */
 export async function askDecisions(
-  input: string,
+  input: DecisionInput,
   questions: DecisionQuestion[],
-  { timeoutMs = CFG.guardTimeoutMs, cacheKey = "chef-guard" }: { timeoutMs?: number; cacheKey?: string } = {},
+  { timeoutMs = CFG.guardTimeoutMs, signal }: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<DecisionsResult> {
   const key = decisionsKey();
   if (!key) throw new DecisionsError("OPENAI_API_KEY / OPENAPI_KEY not set");
@@ -49,8 +51,9 @@ export async function askDecisions(
     const res = await fetch(DECISIONS_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, input, questions, prompt_cache_key: cacheKey }),
-      signal: AbortSignal.timeout(timeoutMs),
+      // no prompt_cache_key: caching only covers a shared input prefix of 1,024+ tokens, and ours changes every turn
+      body: JSON.stringify({ model, input, questions }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -70,6 +73,31 @@ export async function askDecisions(
     const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     throw new DecisionsError(timedOut ? `Decisions timed out after ${timeoutMs}ms` : e instanceof Error ? e.message : "Decisions request failed");
   }
+}
+
+/** Merges the answers of several requests (safety and routing) into one result. */
+export function mergeResults(...rs: (DecisionsResult | null)[]): DecisionsResult | null {
+  const ok = rs.filter((r): r is DecisionsResult => !!r);
+  if (!ok.length) return null;
+  return {
+    byName: Object.assign({}, ...ok.map((r) => r.byName)),
+    ms: Math.max(...ok.map((r) => r.ms)),
+    inputTokens: ok.reduce((n, r) => n + (r.inputTokens ?? 0), 0),
+  };
+}
+
+/**
+ * Opens the TLS connection to OpenAI ahead of the first guard call (the first call from a cold process spent ~1.4s
+ * on the handshake). A tiny request; failures are ignored.
+ */
+let warmed: Promise<void> | undefined;
+export function warmDecisions(): Promise<void> {
+  warmed ??= askDecisions("hi", [{ type: "predicate", name: "warm", instructions: "Is this a greeting?" }], { timeoutMs: 5000 })
+    .then(() => undefined)
+    .catch(() => {
+      warmed = undefined;
+    });
+  return warmed;
 }
 
 /** Probability of yes for a predicate; null when missing or refused. */

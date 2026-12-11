@@ -4,9 +4,11 @@ import React, { useEffect, useRef } from "react";
 
 interface CardDitherBackgroundProps {
   className?: string;
+  /** neutral = white/slate (light) and graphite (dark); violet = light purple (light) and dark purple (dark). */
+  tone?: "neutral" | "violet";
 }
 
-export function CardDitherBackground({ className = "" }: CardDitherBackgroundProps) {
+export function CardDitherBackground({ className = "", tone = "neutral" }: CardDitherBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -48,6 +50,24 @@ export function CardDitherBackground({ className = "" }: CardDitherBackgroundPro
       { r: 72, g: 78, b: 92 },    // 5: gentle highlight
     ];
 
+    // Violet tone: white into soft lavender (light), near-black into deep purple (dark)
+    const violetLight = [
+      { r: 255, g: 255, b: 255 },
+      { r: 248, g: 245, b: 255 },
+      { r: 237, g: 233, b: 254 }, // violet-100
+      { r: 221, g: 214, b: 254 }, // violet-200
+      { r: 196, g: 181, b: 253 }, // violet-300
+      { r: 167, g: 139, b: 250 }, // violet-400
+    ];
+    const violetDark = [
+      { r: 10, g: 9, b: 14 },
+      { r: 20, g: 15, b: 32 },
+      { r: 32, g: 21, b: 56 },
+      { r: 46, g: 27, b: 84 },
+      { r: 62, g: 34, b: 112 },
+      { r: 82, g: 44, b: 142 },
+    ];
+
     const resize = () => {
       width = canvas.parentElement?.clientWidth || 240;
       height = canvas.parentElement?.clientHeight || 180;
@@ -66,13 +86,13 @@ export function CardDitherBackground({ className = "" }: CardDitherBackgroundPro
       time += 0.0035;
 
       const isDark = document.documentElement.classList.contains("dark");
-      const palette = isDark ? darkPalette : lightPalette;
+      const palette = tone === "violet" ? (isDark ? violetDark : violetLight) : isDark ? darkPalette : lightPalette;
 
       const cols = Math.ceil(width / pixelSize);
       const rows = Math.ceil(height / pixelSize);
 
       // Pre-fill base canvas color
-      ctx.fillStyle = isDark ? "#0a0a0c" : "#ffffff";
+      ctx.fillStyle = isDark ? (tone === "violet" ? "#0a090e" : "#0a0a0c") : "#ffffff";
       ctx.fillRect(0, 0, width, height);
 
       for (let y = 0; y < rows; y++) {
@@ -114,7 +134,7 @@ export function CardDitherBackground({ className = "" }: CardDitherBackgroundPro
       window.removeEventListener("resize", resize);
       cancelAnimationFrame(animationFrameId);
     };
-  }, []);
+  }, [tone]);
 
   return (
     <div className={`absolute inset-0 pointer-events-none overflow-hidden ${className}`}>

@@ -97,6 +97,7 @@ export function registerRunTools(server: McpServer) {
     {
       description:
         "Run a Catelog marketplace agent for the user. Workflow: discover_agents -> get_agents_schema -> run_agent -> get_run. " +
+        "Only CLOUD agents can be run; a SELF-HOSTED agent is refused (the user installs it from its repository instead). " +
         "`input` MUST follow the agent's input JSON Schema from get_agents_schema (never guess fields; ask the user for missing values). " +
         "HUMAN APPROVAL: the user approves every run (and its maximum cost) themselves in Catelog, unless they set an auto-approve limit. " +
         "Usually this returns `pending_approval` with a link: show the link to the user, ask them to approve, then poll get_run. " +

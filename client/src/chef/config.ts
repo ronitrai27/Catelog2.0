@@ -9,11 +9,16 @@ const num = (name: string, fallback: number): number => {
 
 const guardTimeoutMs = num("CHEF_GUARD_TIMEOUT_MS", 3000);
 
+const EFFORTS = ["low", "medium", "high"] as const;
+const effort = (name: string, fallback: (typeof EFFORTS)[number]) =>
+  (EFFORTS as readonly string[]).includes(process.env[name] ?? "") ? (process.env[name] as (typeof EFFORTS)[number]) : fallback;
+
 export const CFG = {
+  /** Reasoning effort of the instant model. gpt-6-luna uses no reasoning at all on "low" (so no "Thinking" summary). */
+  instantEffort: effort("CHEF_INSTANT_EFFORT", "medium"),
   /** Each guard classifier (Decisions) gets this long. */
   guardTimeoutMs,
   /** A failed Decisions call is tried once more with this long (same as the first try unless set). */
-  guardRetryTimeoutMs: num("CHEF_GUARD_RETRY_TIMEOUT_MS", guardTimeoutMs),
   /** The rate limiter's Redis may take this long; after that the request goes through. */
   rateLimitTimeoutMs: num("CHEF_RATELIMIT_TIMEOUT_MS", 1500),
   /** A new turn waits at most this long for a compaction still writing the thread. */
