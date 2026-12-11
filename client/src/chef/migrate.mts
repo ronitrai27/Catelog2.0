@@ -15,8 +15,10 @@ const t = Date.now();
 const saver = PostgresSaver.fromConnString(url);
 await saver.setup();
 console.log(`[chef:migrate] ✓ checkpoint tables ready (${Date.now() - t}ms)`);
-await saver.end();
+// saver.end() can hang after setup(); never let it block the search schema below
+await Promise.race([saver.end(), new Promise((r) => setTimeout(r, 3000))]);
 
 await ensureSearchSchema({ force: true }); // always the full DDL here: this is where the schema is made
 console.log("[chef:migrate] ✓ search schema ready");
 await searchPool().end();
+process.exit(0); // the checkpoint saver's pool can keep the process alive

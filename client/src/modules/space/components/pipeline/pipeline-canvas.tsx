@@ -175,6 +175,8 @@ export function PipelineCanvas({
   const panMode = tool === "hand" || spaceHeld;
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // toolbar / zoom readout clicks must reach their buttons (pointer capture would swallow them)
+    if ((e.target as HTMLElement).closest("[data-canvas-ui]")) return;
     // Middle mouse always pans; left pans in hand mode or on empty canvas.
     const onEmpty = !(e.target as HTMLElement).closest(
       "[data-canvas-node],[data-canvas-ui]",

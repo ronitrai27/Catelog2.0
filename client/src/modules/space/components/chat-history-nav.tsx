@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { ChatsIso, EmptyChatsIso } from "@/components/sidebar-iso-icons";
 import {
   AlertDialog,
@@ -65,19 +65,29 @@ export function ChatHistoryNav() {
 
       {open && (
         <div className="ml-5 mt-1 flex flex-col gap-0.5 border-l border-neutral-400 pl-2 dark:border-neutral-700">
-          {chats && chats.length > 0 && (
-            <div className="flex items-center justify-between px-2 py-1">
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
-                onClick={() => setConfirm(true)}
-                className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-destructive"
+                render={<Link href="/space" />}
+                nativeButton={false}
+                className="cursor-pointer text-[11px] font-medium"
               >
-                <Trash2 className="size-3" /> Clear All
+                <Plus className="size-3" /> New
               </Button>
+              {chats && chats.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setConfirm(true)}
+                  className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-3" /> Clear All
+                </Button>
+              )}
             </div>
-          )}
 
           <div className="scrollbar-thin flex max-h-56 flex-col gap-0.5 overflow-y-auto">
             {chats === undefined && <p className="px-2 py-1 text-xs text-muted-foreground">Loading…</p>}

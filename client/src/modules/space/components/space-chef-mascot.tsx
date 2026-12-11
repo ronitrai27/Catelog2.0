@@ -6,7 +6,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChefBottomInput } from "./chef-bottom-input";
 import { useRouter } from "next/navigation";
 import { ChefMessages, chefPhase, useChefChat, type ChatMsg } from "./chef-chat";
-import { ChefChatActions } from "./chef-chat-actions";
 import { PipelinePanelContext } from "./chef-pipeline-context";
 import { usePipelineHost } from "./chef-pipeline-host";
 import { PipelineWorkbench } from "./pipeline/pipeline-workbench";
@@ -294,7 +293,6 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
     <PipelinePanelContext.Provider value={pipe.ctx}>
     <div className="relative flex h-full w-full min-h-0 flex-row">
     <div className="relative flex h-full min-w-[340px] flex-1 flex-col select-none">
-      {sent && <ChefChatActions onClear={clearChat} />}
       <div className="flex-1 min-h-0 flex flex-col overflow-y-auto px-4 py-4 md:py-6 2xl:py-14 scrollbar-thin">
         <motion.div
           layout

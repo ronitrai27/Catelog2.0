@@ -75,7 +75,7 @@ function breakerFail(e: unknown) {
  */
 function guarded(pool: pg.Pool): pg.Pool {
   const query = pool.query.bind(pool) as unknown as (...a: unknown[]) => Promise<unknown>;
-  const connect = pool.connect.bind(pool) as unknown as () => Promise<unknown>;
+  const connect = pool.connect.bind(pool) as unknown as (...a: unknown[]) => Promise<unknown>;
   (pool as unknown as { query: unknown }).query = async (...args: unknown[]) => {
     breakerCheck();
     try {
@@ -99,16 +99,20 @@ function guarded(pool: pg.Pool): pg.Pool {
       }
     }
   };
-  (pool as unknown as { connect: unknown }).connect = async () => {
-    breakerCheck();
-    try {
-      const c = await connect();
-      breakerOk();
-      return c;
-    } catch (e) {
-      breakerFail(e);
-      throw e;
-    }
+  (pool as unknown as { connect: unknown }).connect = (...args: unknown[]) => {
+    // pg's own Pool.query calls this.connect(callback): the callback form must go straight through, or every query hangs
+    if (typeof args[0] === "function") return (connect as (...a: unknown[]) => unknown)(...args);
+    return (async () => {
+      breakerCheck();
+      try {
+        const c = await connect();
+        breakerOk();
+        return c;
+      } catch (e) {
+        breakerFail(e);
+        throw e;
+      }
+    })();
   };
   return pool;
 }

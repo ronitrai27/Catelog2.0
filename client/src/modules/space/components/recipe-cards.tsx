@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 interface Recipe {
@@ -180,6 +181,55 @@ function SeoArt() {
   );
 }
 
+function PipelineArt() {
+  return (
+    <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
+      {[28, 106].map((x, i) => (
+        <g key={x} className="recipe-lead" style={{ animationDelay: `${i * 0.8}s` }}>
+          <rect x={x - 22} y="40" width="56" height="40" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
+          <circle cx={x + 6} cy="60" r="8" fill={ACCENT_SOFT} />
+        </g>
+      ))}
+      <g className="recipe-lead" style={{ animationDelay: "1.6s" }}>
+        <rect x="170" y="40" width="56" height="40" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
+        <circle cx="198" cy="60" r="8" fill={ACCENT} />
+      </g>
+      {[68, 146].map((x) => (
+        <path key={x} d={`M${x} 60h24`} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="3 5" />
+      ))}
+    </svg>
+  );
+}
+
+function SelfHostedArt() {
+  return (
+    <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
+      {[18, 50, 82].map((y, i) => (
+        <g key={y} className="recipe-row" style={{ animationDelay: `${i * 0.5}s` }}>
+          <rect x="50" y={y} width="140" height="24" rx="6" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
+          <circle cx="66" cy={y + 12} r="4" fill={ACCENT} />
+          <rect x="80" y={y + 9} width={70 + i * 10} height="6" rx="3" fill={ACCENT_SOFT} />
+          <rect x="166" y={y + 9} width="16" height="6" rx="3" className="fill-neutral-200 dark:fill-neutral-700" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function SkillsArt() {
+  return (
+    <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <g key={i} className="recipe-lead" style={{ animationDelay: `${i * 0.7}s` }}>
+          <rect x={34 + i * 62} y="30" width="52" height="60" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
+          <path d={`M${60 + i * 62} 44l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z`} fill={i === 1 ? ACCENT : ACCENT_SOFT} />
+          <rect x={44 + i * 62} y="76" width="32" height="5" rx="2.5" className="fill-neutral-200 dark:fill-neutral-700" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export const RECIPES: Recipe[] = [
   {
     id: "research",
@@ -210,16 +260,53 @@ export const RECIPES: Recipe[] = [
     ],
     Art: SeoArt,
   },
+  {
+    id: "pipeline",
+    title: "Pipeline Agents",
+    prompt:
+      "Build a pipeline: first a research agent that studies my market, then a report writer that turns the findings into a clean report.",
+    tags: ["Pipeline", "Multi-agent", "Research", "Report writing"],
+    Art: PipelineArt,
+  },
+  {
+    id: "self-hosted",
+    title: "Self-Hosted Agents",
+    prompt:
+      "Discover self-hosted agents I can run on my own machine for free, and tell me what each one does and how to set it up.",
+    tags: ["Self-hosted", "Free", "Open source", "Run locally"],
+    Art: SelfHostedArt,
+  },
+  {
+    id: "skills",
+    title: "Productivity Skills",
+    prompt:
+      "Find skills that will maximize my productivity and show me which ones fit my daily work best.",
+    tags: ["Skills", "Productivity", "Free", "Automation"],
+    Art: SkillsArt,
+  },
 ];
+
+const SHOWN = 3;
+const shuffle = <T,>(a: T[]) => {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+};
 
 export function RecipeCards({
   onSelect,
 }: {
   onSelect: (prompt: string) => void;
 }) {
+  // random pick after mount (not during render) so server and client markup match
+  const [shown, setShown] = useState<Recipe[]>(() => RECIPES.slice(0, SHOWN));
+  useEffect(() => setShown(shuffle(RECIPES).slice(0, SHOWN)), []);
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 2xl:gap-4">
-      {RECIPES.map(({ id, title, prompt, tags, Art }) => (
+      {shown.map(({ id, title, prompt, tags, Art }) => (
         <button
           key={id}
           type="button"
