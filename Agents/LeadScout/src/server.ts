@@ -17,9 +17,9 @@ const agent = createAgent<LeadInput, LeadOutput>({
     log.info("Lead Scout started", { target: input.target, count: input.count });
     metric.count("runs");
     const output = await runLeadScout(input, { stream, usage, signal });
-    log.info("Lead Scout done", { delivered: output.delivered, model: output.model });
+    log.info("Lead Scout done", { delivered: output.delivered });
     return { output };
   },
 });
 
-agent.listen(Number(process.env.PORT ?? 4100));
+agent.listen(Number(process.env.PORT ?? 5000));

@@ -13,7 +13,7 @@ export class LlmConfigError extends Error {
 }
 
 export interface Tier {
-  /** Model name, for the report's `modelsUsed`. */
+  /** Model name, used to log which tier answered. */
   name: string;
   model: BaseChatModel;
 }

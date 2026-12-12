@@ -12,7 +12,7 @@ plan ─┬─ market ───────┐
 - Market and competitor steps run in parallel.
 - Steps use Groq `openai/gpt-oss-120b` (free tier). The final summary uses Claude Haiku and streams live.
 - If Groq fails or is rate limited, the step retries once on Haiku. With no Groq key, everything runs on Haiku.
-- No web access: output is model knowledge only and is labelled as unverified.
+- No web access: output is model knowledge only.
 
 ## Run
 

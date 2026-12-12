@@ -1,5 +1,21 @@
 /** Turns an agent's output into a PDF or Word file in the browser. Libraries load only when a download is clicked. */
 
+/** Never shown to a user: which models ran, and the agent's boilerplate disclaimer. */
+const HIDDEN_KEYS = /^(models?_?used|disclaimer)$/i;
+/** The same disclaimer glued to the end of a report: a rule, then an italic "AI-generated…" or "Disclaimer…" paragraph. */
+const TRAILING_DISCLAIMER = /\n+\s*(?:---|\*\*\*|___)\s*\n+\s*[_*]+\s*(?:AI[- ]generated|Disclaimer)[^\n]*[_*]\s*$/i;
+
+/** The agent's output as a user may see it, on screen, in Copy and in downloads. */
+export function publicOutput(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(TRAILING_DISCLAIMER, "");
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([k]) => !HIDDEN_KEYS.test(k))
+      .map(([k, v]) => [k, typeof v === "string" ? v.replace(TRAILING_DISCLAIMER, "") : v]),
+  );
+}
+
 /** One readable markdown document from the agent's output (text fields as text, anything else as JSON). */
 export function outputToMarkdown(outputJson: string): string {
   let value: unknown;
@@ -8,6 +24,7 @@ export function outputToMarkdown(outputJson: string): string {
   } catch {
     return outputJson;
   }
+  value = publicOutput(value);
   if (typeof value === "string") return value;
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const obj = value as Record<string, unknown>;

@@ -9,6 +9,7 @@ const agentError = (code: string, message: string, retryable = false) =>
 
 const agent = createAgent({
   name: "GTM Strategist",
+  version: "1.1.0",
   maxTimeoutMinute: 5,
   inputSchema: GtmInputSchema,
   outputSchema: GtmOutputSchema,

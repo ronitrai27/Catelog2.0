@@ -13,5 +13,5 @@ const out = await runGtm(input, {
   stream: { delta: (c: string) => process.stdout.write(c) } as never,
   onNode: (n) => console.log(`\n[${((Date.now() - started) / 1000).toFixed(1)}s] ${NODE_PROGRESS[n]?.label ?? n}`),
 });
-console.log("\n\nModels:", out.modelsUsed.join(", "));
+console.log("\n");
 console.log(out.report);

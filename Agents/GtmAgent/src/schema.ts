@@ -34,12 +34,7 @@ export const GtmOutputSchema = z.object({
   icpAndPositioning: z.string().describe("Ideal customer profile, messaging and value proposition (Markdown)."),
   gtmPlan: z.string().describe("Channels, pricing hints and a 30/60/90-day plan (Markdown)."),
   report: z.string().describe("The full report as one Markdown document."),
-  modelsUsed: z.array(z.string()).describe("Models that produced this report."),
-  disclaimer: z.string().describe("Reminder that the content is AI-generated and unverified."),
 });
 
 export type GtmInput = z.infer<typeof GtmInputSchema>;
 export type GtmOutput = z.infer<typeof GtmOutputSchema>;
-
-export const DISCLAIMER =
-  "AI-generated analysis from model knowledge only, with no live web research. Figures and competitor details are estimates and may be out of date. Verify before acting on them.";

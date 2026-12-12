@@ -34,7 +34,6 @@ export const OutputSchema = z.object({
   delivered: z.number(),
   leads: z.array(OutputLeadSchema),
   summary: z.string(),
-  model: z.string(),
   demo: z.literal(true),
   note: z.string(),
 });

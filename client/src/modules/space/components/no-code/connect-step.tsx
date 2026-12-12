@@ -37,7 +37,7 @@ export function webhookUrlProblem(raw: string): string | null {
   } catch {
     return "That is not a valid URL.";
   }
-  if (u.protocol !== "https:") return "Use the https:// Production URL.";
+  if (u.protocol !== "https:" && u.protocol !== "http:") return "The URL must start with http:// or https://.";
   if (/^\/(workflow|home|projects)\b/.test(u.pathname)) {
     return "That is the n8n editor page. Open the Webhook node and copy its Production URL (it contains /webhook/).";
   }

@@ -8,8 +8,8 @@ LangChain (TypeScript) + Groq, wrapped with the Catelog TS SDK. Built to **show 
 - Input: `target` (company / business / market), optional `market`, `region`, `count`.
 - Always delivers **10 leads** (`LEADS_PER_RUN`), ~**30 s each** (`LEAD_SECONDS`) → ~5 min run. `count` is echoed back as `requested`.
 - Per lead: 6 streamed phases (`task.activity` + `task.progress`), then a `task.delta` line with the lead.
-- LLM: `ChatGroq` (`GROQ_MODEL`, default `openai/gpt-oss-20b`) with structured output, called while the phases stream. Token usage is reported through `createLangChainUsageHandler`.
-- No `GROQ_API_KEY` or a Groq error → built-in generator, so the demo never fails.
+- LLM: Groq only, through `ChatGroq` (`GROQ_MODEL`, default `openai/gpt-oss-20b`) with structured output. Each lead is written first, then the phases stream around it. Token usage is reported through `createLangChainUsageHandler`.
+- A Groq error is retried twice; after that the run fails with `MODEL_UNAVAILABLE` and nothing is charged.
 
 ## Run
 ```bash
@@ -20,7 +20,7 @@ npm run serve             # 30 s per lead, the real demo
 ```
 
 ```bash
-curl -N -X POST localhost:4100/execute -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+curl -N -X POST localhost:5000/execute -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
   -d '{"input":{"target":"dental clinics","region":"India","count":10}}'
 ```
 

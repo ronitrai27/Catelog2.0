@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { Terminal } from "@lucasmarkes/hairline/react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DownloadAs, RunConsole, RunOutput, outputFromEvents } from "./run-console";
+import { DownloadAs, RunConsole, RunOutput, outputFromEvents, visibleEvents } from "./run-console";
 import { outputToMarkdown } from "@/lib/export-output";
 import { Button } from "@/components/ui/button";
 import {
@@ -528,7 +528,7 @@ function RunBody({
                     <ScrollText />
                     Traces{" "}
                     <span className="tabular-nums opacity-60">
-                      {events?.filter((e) => e.type !== "task.delta").length ?? 0}
+                      {visibleEvents(events ?? []).length}
                     </span>
                   </TabsTrigger>
                   <TabsTrigger value="output" className={TAB_TONE}>

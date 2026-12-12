@@ -23,6 +23,8 @@ async function main() {
   });
 
   console.log("catelog worker polling", process.env.TEMPORAL_TASK_QUEUE ?? "catelog-agent-runs");
+  // A value already set in the terminal wins over .env, so print what this process really uses
+  console.log("localhost agents:", process.env.ALLOW_PRIVATE_AGENT_HOSTS === "true" ? "allowed (dev)" : "BLOCKED");
   await worker.run();
 }
 

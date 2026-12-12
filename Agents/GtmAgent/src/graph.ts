@@ -2,7 +2,7 @@ import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { createLangChainUsageHandler, type AgentStream, type AgentUsage } from "catelog";
 import { ask, cheapTier, writerTier } from "./llm.js";
-import { DISCLAIMER, type GtmInput, type GtmOutput } from "./schema.js";
+import { type GtmInput, type GtmOutput } from "./schema.js";
 
 const State = Annotation.Root({
   input: Annotation<GtmInput>(),
@@ -131,7 +131,6 @@ export function assemble(state: S): GtmOutput {
     `## Competitor analysis\n${state.competitors}`,
     `## ICP and positioning\n${state.icp}`,
     `## GTM plan\n${state.gtm}`,
-    `---\n_${DISCLAIMER}_`,
   ].join("\n\n");
   return {
     summary: state.summary,
@@ -140,8 +139,6 @@ export function assemble(state: S): GtmOutput {
     icpAndPositioning: state.icp,
     gtmPlan: state.gtm,
     report,
-    modelsUsed: state.models,
-    disclaimer: DISCLAIMER,
   };
 }
 

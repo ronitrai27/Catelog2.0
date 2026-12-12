@@ -36,3 +36,13 @@ export async function assertPublicUrl(raw: string): Promise<void> {
     throw new Error("Agent address is not public");
   }
 }
+
+/** True when the URL points at this machine itself: localhost, *.localhost, 127.x.x.x or [::1]. */
+export function isLoopbackUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host.endsWith(".localhost") || host === "::1" || (isIP(host) === 4 && host.startsWith("127."));
+  } catch {
+    return false;
+  }
+}

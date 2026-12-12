@@ -3,7 +3,7 @@
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
-import { assertPublicUrl } from "../src/lib/ssrf";
+import { assertPublicUrl, isLoopbackUrl } from "../src/lib/ssrf";
 
 /** How long the confirm dialog waits for an agent to answer before giving up. */
 const DEADLINE_MS = 180_000;
@@ -48,6 +48,10 @@ export const checkAgent = action({
 
     // n8n webhooks have no /health. Reachability is checked when the creator tests the webhook.
     if (target.platform === "n8n") return { ok: true, latencyMs: 0 };
+
+    // Dev only: this action runs in Convex's cloud, where "localhost" is not the developer's machine, so it cannot ping
+    // a local agent. The worker runs next to the agent and checks it when the run starts (a failure charges nothing).
+    if (process.env.ALLOW_PRIVATE_AGENT_HOSTS === "true" && isLoopbackUrl(target.baseUrl)) return { ok: true, latencyMs: 0 };
 
     try {
       await assertPublicUrl(target.baseUrl);

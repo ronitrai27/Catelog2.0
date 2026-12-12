@@ -39,8 +39,8 @@ export async function resolveAgentRoot(raw?: string): Promise<AgentRoot> {
   }
 
   const dev = process.env.NODE_ENV !== "production";
-  if (base.protocol !== "https:" && !(dev && base.protocol === "http:")) {
-    return { ok: false, error: "Agent URL must use https.", status: 400 };
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    return { ok: false, error: "Agent URL must start with http:// or https://.", status: 400 };
   }
 
   try {

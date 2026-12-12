@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "serve": "tsx src/server.ts",
-    "dev": "LEAD_SECONDS=2 tsx src/server.ts",
+    "dev": "tsx src/dev.ts",
     "build": "tsc",
     "serve:prod": "node dist/server.js",
     "typecheck": "tsc --noEmit"

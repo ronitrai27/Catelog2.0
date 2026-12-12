@@ -12,7 +12,8 @@ import { embedQuery, toVector } from "./embed";
  *
  * Measured on the live catalogue (text-embedding-3-small cosine distance): the right agent sits at 0.41-0.60 and an
  * agent built for something else 0.64+. Good matches for long, specific asks can still sit near 0.70, so the cut is
- * relative to the best match, not a fixed number.
+ * relative to the best match, not a fixed number. An agent tagged with a category the query asks for skips that cut
+ * (MAX_DIST still applies): one very close description must not hide the other agents of the same category.
  */
 export type TaskHit = {
   id: string;
@@ -34,6 +35,7 @@ const POOL = 20;
 
 const stem = (w: string) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);
 const phrase = (s: string) => ` ${normalize(s).split(" ").map(stem).join(" ")} `;
+const CATEGORY_TAGS = new Set(AGENT_TAGS.filter((t) => t.group === "category").map((t) => t.id));
 /** Label words too broad to name a tag on their own. */
 const BROAD = new Set(["and", "check", "tool", "data", "content", "file", "web", "long", "multi", "verified", "result", "agent", "deep", "team"]);
 
@@ -97,7 +99,7 @@ export async function searchTask(q: string, limit = 6): Promise<TaskHit[] | null
   if (best === undefined || best > MAX_DIST) return [];
 
   return scored
-    .filter((s) => s.distance <= Math.min(MAX_DIST, best + GAP))
+    .filter((s) => s.distance <= MAX_DIST && (s.distance <= best + GAP || s.tagHits.some((t) => CATEGORY_TAGS.has(t))))
     .slice(0, limit)
-    .map((s) => ({ ...s, relevance: 1 - (s.distance - best) / GAP }));
+    .map((s) => ({ ...s, relevance: Math.max(0, 1 - (s.distance - best) / GAP) }));
 }

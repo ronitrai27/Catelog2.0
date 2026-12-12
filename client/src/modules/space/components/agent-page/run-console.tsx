@@ -9,8 +9,10 @@ import {
   downloadDocx,
   downloadPdf,
   outputToMarkdown,
+  publicOutput,
 } from "@/lib/export-output";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export type RunEvent = {
   seq: number;
@@ -27,178 +29,101 @@ function parse(json: string): any {
   }
 }
 
-type Tone = "info" | "ok" | "warn" | "err" | "muted" | "tool";
-
-const TONE: Record<Tone, { tag: string; text: string; bar: string }> = {
-  info: {
-    tag: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
-    text: "text-foreground",
-    bar: "bg-blue-500",
-  },
-  ok: {
-    tag: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-    text: "text-emerald-700 dark:text-emerald-300",
-    bar: "bg-emerald-500",
-  },
-  warn: {
-    tag: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-    text: "text-amber-700 dark:text-amber-300",
-    bar: "bg-amber-500",
-  },
-  err: {
-    tag: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
-    text: "text-red-700 dark:text-red-300",
-    bar: "bg-red-500",
-  },
-  muted: {
-    tag: "bg-muted text-muted-foreground",
-    text: "text-muted-foreground",
-    bar: "bg-neutral-300 dark:bg-neutral-700",
-  },
-  tool: {
-    tag: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-700 dark:text-violet-300",
-    text: "text-foreground",
-    bar: "bg-violet-500",
-  },
-};
-
 type Line = {
-  tag: string;
-  tone: Tone;
-  body: React.ReactNode;
-  extra?: React.ReactNode;
+  title: string;
+  /** Quiet text after the title. */
+  detail?: string;
+  /** 0 to 100 on progress rows: drawn as a small bar in front of the text. */
+  percent?: number;
+  /** 0 = the run itself, 1 = something that happened inside it. */
+  lane: 0 | 1;
+  tone?: "ok" | "err";
 };
+
+const sentence = (s: string) => {
+  const t = s.replace(/[_-]+/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const clip = (s: string, max = 160) => (s.length > max ? `${s.slice(0, max)}…` : s);
+
+/** `{ node: "planStep" }` reads as "node: planStep", not as JSON. */
+function describe(data: unknown): string | undefined {
+  if (data === null || data === undefined || data === "") return undefined;
+  if (typeof data !== "object") return clip(String(data));
+  return clip(
+    Object.entries(data as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .join(" · "),
+  );
+}
 
 function toLine(e: RunEvent): Line {
   const d = parse(e.dataJson) ?? {};
   switch (e.type) {
     case "task.progress": {
-      const pct = typeof d.percent === "number" ? Math.round(d.percent) : null;
-      return {
-        tag: "PROGRESS",
-        tone: "info",
-        body: (
-          <span className="flex items-center gap-2">
-            <span className="tabular-nums text-blue-600 dark:text-blue-400">
-              {pct !== null ? `${String(pct).padStart(3, " ")}%` : "—"}
-            </span>
-            {pct !== null && (
-              <span className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
-                <span
-                  className="block h-full rounded-full bg-blue-500"
-                  style={{ width: `${pct}%` }}
-                />
-              </span>
-            )}
-            {d.message ? (
-              <span className="text-muted-foreground">{String(d.message)}</span>
-            ) : null}
-          </span>
-        ),
-      };
+      const percent = typeof d.percent === "number" ? Math.min(100, Math.max(0, Math.round(d.percent))) : undefined;
+      return { lane: 1, title: d.message ? String(d.message) : "Working", percent };
     }
-    case "task.activity": {
-      const name = String(d.activity_type ?? "activity");
-      const payload = d.data ? JSON.stringify(d.data) : "";
-      return {
-        tag: "TOOL",
-        tone: "tool",
-        body: (
-          <span>
-            <span className="font-semibold text-violet-700 dark:text-violet-300">
-              {name}
-            </span>
-            {payload && (
-              <span className="ml-2 break-all text-muted-foreground">
-                {payload.length > 220 ? `${payload.slice(0, 220)}…` : payload}
-              </span>
-            )}
-          </span>
-        ),
-      };
-    }
+    case "task.activity":
+      return { lane: 1, title: sentence(String(d.activity_type ?? "activity")), detail: describe(d.data) };
     case "task.status":
-      return {
-        tag: "STATUS",
-        tone: "muted",
-        body: (
-          <span>
-            agent status →{" "}
-            <span className="text-foreground">{String(d.status)}</span>
-          </span>
-        ),
-      };
-    case "task.delta":
-      return {
-        tag: "OUTPUT",
-        tone: "info",
-        body: (
-          <span className="whitespace-pre-wrap text-foreground">
-            {String(d.content ?? "")}
-          </span>
-        ),
-      };
+      return { lane: 0, title: `Agent ${String(d.status).replace(/_/g, " ")}` };
     case "health":
       return d.ok
-        ? {
-            tag: "HEALTH",
-            tone: "ok",
-            body: (
-              <span>
-                agent server healthy
-                {typeof d.latencyMs === "number" ? ` · ${d.latencyMs} ms` : ""}
-              </span>
-            ),
-          }
-        : {
-            tag: "HEALTH",
-            tone: "warn",
-            body: <span>agent server did not answer its health check</span>,
-          };
+        ? { lane: 1, title: "Agent server healthy", detail: typeof d.latencyMs === "number" ? `${d.latencyMs} ms` : undefined }
+        : { lane: 1, title: "Agent server did not answer its health check", tone: "err" };
     case "schema.check":
       return d.valid
-        ? {
-            tag: "SCHEMA",
-            tone: "ok",
-            body: <span>output matches the agent&apos;s schema</span>,
-          }
-        : {
-            tag: "SCHEMA",
-            tone: "err",
-            body: (
-              <span>output broke the schema: {String(d.problem ?? "")}</span>
-            ),
-          };
+        ? { lane: 0, title: "Output matches the agent's schema" }
+        : { lane: 1, title: "Output broke the schema", detail: String(d.problem ?? ""), tone: "err" };
     case "task.completed":
-      return {
-        tag: "DONE",
-        tone: "ok",
-        body: <span>agent finished — see the Output tab</span>,
-      };
+      return { lane: 0, title: "Completed", detail: "See the Output tab", tone: "ok" };
     case "task.failed":
-      return {
-        tag: "FAILED",
-        tone: "err",
-        body: <span>{String(d.error?.message ?? "unknown error")}</span>,
-      };
+      return { lane: 0, title: String(d.error?.message ?? "Unknown error"), tone: "err" };
     case "run.note":
-      return {
-        tag: d.level === "error" ? "ERROR" : "NOTE",
-        tone: d.level === "error" ? "err" : "muted",
-        body: <span>{String(d.message ?? "")}</span>,
-      };
+      return { lane: 0, title: String(d.message ?? ""), tone: d.level === "error" ? "err" : undefined };
     default:
-      return {
-        tag: e.type.toUpperCase().slice(0, 8),
-        tone: "muted",
-        body: (
-          <span className="break-all">{JSON.stringify(d).slice(0, 200)}</span>
-        ),
-      };
+      return { lane: 1, title: sentence(e.type.replace(/\./g, " ")), detail: describe(d) };
   }
 }
 
-/** Live trace of a run: a clean timeline that fills the available height. */
+/** Drops what only repeats a neighbouring row: streamed text, node ticks behind a progress line, older health pings. */
+export function visibleEvents(events: RunEvent[]): RunEvent[] {
+  const hasProgress = events.some((e) => e.type === "task.progress");
+  const kept = events.filter(
+    (e) => e.type !== "task.delta" && !(hasProgress && e.type === "task.activity" && parse(e.dataJson)?.activity_type === "node_finished"),
+  );
+  return kept.filter((e, i) => !(e.type === "health" && kept[i + 1]?.type === "health" && parse(e.dataJson)?.ok));
+}
+
+/** x of each lane, and y of a row's dot, in px. */
+const LANE_X = [10, 26] as const;
+const DOT_Y = 18;
+
+/** The thin line into and out of a row's dot; it bends where the lane changes. */
+function Rail({ from, lane, last, tone, current }: { from: 0 | 1 | null; lane: 0 | 1; last: boolean; tone?: Line["tone"]; current: boolean }) {
+  const x = LANE_X[lane];
+  const px = from === null ? x : LANE_X[from];
+  return (
+    <span aria-hidden className="relative w-9 shrink-0 self-stretch">
+      <svg className="absolute inset-0 h-full w-full text-border" fill="none" stroke="currentColor" strokeWidth="1.25">
+        {from !== null && <path d={`M${px} 0 C${px} ${DOT_Y / 2} ${x} ${DOT_Y / 2} ${x} ${DOT_Y}`} />}
+        {!last && <line x1={x} x2={x} y1={DOT_Y} y2="100%" />}
+      </svg>
+      <span
+        className={cn(
+          "absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-neutral-400 dark:bg-neutral-500",
+          tone === "ok" && "bg-emerald-500 ring-4 ring-emerald-500/15 dark:bg-emerald-500",
+          tone === "err" && "bg-red-500 ring-4 ring-red-500/15 dark:bg-red-500",
+          current && "animate-pulse bg-foreground ring-4 ring-foreground/10 dark:bg-foreground",
+        )}
+        style={{ left: x, top: DOT_Y }}
+      />
+    </span>
+  );
+}
+
+/** Live trace of a run: a quiet timeline that fills the available height. */
 export function RunConsole({
   events,
   base,
@@ -214,27 +139,21 @@ export function RunConsole({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   // The answer itself lives in the Output tab, so streamed output chunks are not repeated in the trace
-  const shown = events?.filter((e) => e.type !== "task.delta");
+  const shown = visibleEvents(events ?? []);
+  const lines = shown.map(toLine);
+  const count = shown.length;
   React.useEffect(() => {
-    if (live)
-      ref.current?.scrollTo({
-        top: ref.current.scrollHeight,
-        behavior: "smooth",
-      });
-  }, [shown?.length, live]);
-  const count = shown?.length ?? 0;
+    if (live) ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: "smooth" });
+  }, [count, live]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
-      <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3.5 py-2.5">
-        <span className="truncate text-xs font-medium text-foreground">
-          {runLabel}
-        </span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background font-sans">
+      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+        <span className="truncate text-[13px] font-medium text-foreground">{runLabel}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           {live ? (
             <>
-              <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />{" "}
-              Live
+              <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> Live
             </>
           ) : (
             "Ended"
@@ -248,44 +167,51 @@ export function RunConsole({
 
       <div ref={ref} className="min-h-0 flex-1 overflow-y-auto">
         {count === 0 ? (
-          <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-            {live
-              ? "Waiting for the agent to report in…"
-              : "No events were recorded."}
+          <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
+            {live ? "Waiting for the agent to report in…" : "No events were recorded."}
           </p>
         ) : (
-          <ol className="divide-y divide-border/70">
-            {shown!.map((e) => {
-              const l = toLine(e);
-              const t = TONE[l.tone];
+          <ol className="px-2 py-2">
+            {shown.map((e, i) => {
+              const l = lines[i];
               return (
-                <li
-                  key={e.seq}
-                  className="flex items-start gap-3 px-3.5 py-2.5 text-xs hover:bg-muted/30"
-                >
-                  <span className="w-11 shrink-0 pt-0.5 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
-                    +{((e.at - base) / 1000).toFixed(1)}s
-                  </span>
-                  <span className="w-[4.5rem] shrink-0">
+                <li key={e.seq} className="flex rounded-lg pr-3 transition-colors hover:bg-muted/60">
+                  <Rail
+                    from={i === 0 ? null : lines[i - 1].lane}
+                    lane={l.lane}
+                    last={i === count - 1}
+                    tone={l.tone}
+                    current={live && i === count - 1 && !l.tone}
+                  />
+                  <span className={cn("min-w-0 flex-1 py-2 text-[13px] leading-5 break-words", l.lane === 1 && "pl-1")}>
+                    {l.percent !== undefined && (
+                      <span className="mr-3 inline-flex items-center gap-2 align-middle">
+                        <span className="h-1 w-14 shrink-0 overflow-hidden rounded-full bg-violet-500/15">
+                          <span className="block h-full rounded-full bg-violet-400" style={{ width: `${l.percent}%` }} />
+                        </span>
+                        <span className="w-9 whitespace-nowrap text-right text-[11px] tabular-nums text-muted-foreground">{l.percent}%</span>
+                      </span>
+                    )}
                     <span
-                      className={`inline-block rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${t.tag}`}
+                      className={cn(
+                        l.lane === 0 ? "font-medium text-foreground" : "text-foreground/80",
+                        l.tone === "err" && "text-red-600 dark:text-red-400",
+                      )}
                     >
-                      {l.tag}
+                      {l.title}
                     </span>
+                    {l.detail && <span className="ml-2 text-xs text-muted-foreground">{l.detail}</span>}
                   </span>
-                  <span className={`min-w-0 flex-1 leading-relaxed ${t.text}`}>
-                    {l.body}
+                  <span className="shrink-0 py-2 pl-3 text-[11px] leading-5 tabular-nums text-muted-foreground">
+                    +{((e.at - base) / 1000).toFixed(1)}s
                   </span>
                 </li>
               );
             })}
           </ol>
         )}
-        {error && (
-          <p className="border-t border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
-            <span className="mr-2 font-semibold">Error</span>
-            {error}
-          </p>
+        {error && !lines.some((l) => l.tone === "err" && l.title === error) && (
+          <p className="mx-4 mb-4 rounded-lg bg-red-500/10 px-3 py-2.5 text-[13px] text-red-600 dark:text-red-400">{error}</p>
         )}
       </div>
     </div>
@@ -523,7 +449,7 @@ export function RunOutput({
     );
   }
 
-  const value = parse(outputJson);
+  const value = publicOutput(parse(outputJson)) as any;
   const truncated =
     value &&
     typeof value === "object" &&

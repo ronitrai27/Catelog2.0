@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
+import { startNewChat } from "./new-chat";
 
 const fmtDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -42,7 +43,10 @@ export function ChatHistoryNav() {
       }
       setConfirm(false);
       toast.success("Chat history cleared.");
-      if (pathname.startsWith("/space/chat/")) router.push("/space");
+      if (pathname.startsWith("/space/chat/")) {
+        startNewChat(); // the open chat was just deleted
+        router.push("/space");
+      }
     } catch {
       toast.error("Could not clear your history. Please try again.");
     } finally {
@@ -71,6 +75,7 @@ export function ChatHistoryNav() {
                 variant="outline"
                 size="xs"
                 render={<Link href="/space" />}
+                onClick={startNewChat}
                 nativeButton={false}
                 className="cursor-pointer text-[11px] font-medium"
               >

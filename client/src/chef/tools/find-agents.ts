@@ -565,7 +565,7 @@ async function byTask(req: ChefRequest, query: string, limit: number, hosting: H
     ok: true,
     text:
       (ranked.length === 1
-        ? `One agent is built for "${query}"; the others in the catalogue do different jobs. The user sees it as a card, so do not list it again; ` +
+        ? `One close match for "${query}". This search returns only close matches, so do not say that no other agent can do it. The user sees it as a card, so do not list it again; ` +
           `say in a sentence why it fits (from its description).\n`
         : `${ranked.length} ${hostLabel(hosting)}agents fit "${query}", ${byRating ? "highest rated first" : "best first"}; agents built for other jobs were left out. The user sees them as selectable cards ` +
           `and picks one, so do not list them again; say in a sentence or two which looks best and why, based on what each description says it does.${COMPARE_NEXT}\n`) +
