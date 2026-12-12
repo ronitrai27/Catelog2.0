@@ -473,7 +473,7 @@ export function RegisterAgentDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent className="flex h-[min(720px,90vh)] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+      <DialogContent className="reg-dialog flex h-[min(720px,90vh)] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_1fr]">
         {/* Left rail: steps, description and progress */}
         <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/40 p-6 md:flex">
@@ -690,7 +690,7 @@ export function RegisterAgentDialog({
                 e.preventDefault();
                 check();
               }}
-              className="relative flex items-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-background shadow-2xs focus-within:border-foreground focus-within:ring-2 focus-within:ring-foreground/10 transition-all p-1 pl-3"
+              className="relative flex items-center rounded-sm border border-neutral-300 dark:border-zinc-700 bg-neutral-50 dark:bg-background shadow-2xs focus-within:border-foreground focus-within:ring-2 focus-within:ring-foreground/10 transition-all p-1 pl-3"
             >
               <Globe className="size-4 text-muted-foreground shrink-0 mr-2.5" />
               <input

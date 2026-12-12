@@ -287,6 +287,37 @@
   0%, 55% { opacity: 0; transform: scale(0.4); }
   70%, 100% { opacity: 1; transform: scale(1); }
 }
+@keyframes recipe-folder {
+  0%, 100% { transform: translateY(5px); }
+  50% { transform: translateY(-9px); }
+}
+@keyframes recipe-cube {
+  0% { transform: translate(0, 0); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)); opacity: 1; }
+}
+@keyframes recipe-belt {
+  from { transform: translate(0, 0); }
+  to { transform: translate(calc(var(--bx) * -1), calc(var(--by) * -1)); }
+}
+@keyframes recipe-twinkle {
+  0%, 100% { transform: scale(0.4); opacity: 0.3; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+@keyframes recipe-glow {
+  0%, 100% { opacity: 0.15; transform: scale(0.9); }
+  50% { opacity: 0.6; transform: scale(1.35); }
+}
+@keyframes recipe-shadow {
+  0%, 100% { opacity: 0.28; }
+  50% { opacity: 0.14; }
+}
+.recipe-folder { animation: recipe-folder 3s ease-in-out infinite; }
+.recipe-cube { animation: recipe-cube 3.6s linear infinite; }
+.recipe-belt { animation: recipe-belt 0.9s linear infinite; }
+.recipe-twinkle { transform-box: fill-box; transform-origin: center; animation: recipe-twinkle 2.4s ease-in-out infinite; }
+.recipe-glow { transform-box: fill-box; transform-origin: center; animation: recipe-glow 1.8s ease-in-out infinite; }
+.recipe-shadow { animation: recipe-shadow 3s ease-in-out infinite; }
 .recipe-row { animation: recipe-row 3s ease-in-out infinite; }
 .recipe-scan { animation: recipe-scan 3s ease-in-out infinite; }
 .recipe-lead { animation: recipe-lead 3.2s ease-out infinite; }
@@ -295,7 +326,7 @@
 .recipe-line { stroke-dasharray: 1; animation: recipe-line 3.6s ease-in-out infinite; }
 .recipe-dot { transform-box: fill-box; transform-origin: center; animation: recipe-dot 3.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .recipe-row, .recipe-scan, .recipe-lead, .recipe-plus, .recipe-bar, .recipe-line, .recipe-dot { animation: none; }
+  .recipe-folder, .recipe-cube, .recipe-belt, .recipe-twinkle, .recipe-glow, .recipe-shadow, .recipe-row, .recipe-scan, .recipe-lead, .recipe-plus, .recipe-bar, .recipe-line, .recipe-dot { animation: none; }
 }
 
 /* Run Agent button heartbeat */
@@ -383,3 +414,30 @@
 @media (prefers-reduced-motion: reduce) {
   .ring-run { animation: none; opacity: 0; }
 }
+
+/* Agent registration dialog: sharp (rounded-sm) corners, neutral-300 borders, neutral-50 inputs */
+.reg-dialog :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl,
+  [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  border-radius: var(--radius-sm);
+}
+html:not(.dark) .reg-dialog :not([class*="border-destructive"]):not([class*="border-transparent"]):not([class*="border-blue"]) {
+  border-color: var(--color-neutral-300);
+}
+html:not(.dark) .reg-dialog :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  background-color: var(--color-neutral-50);
+  border-color: var(--color-neutral-300);
+}
+
+/* Agent registration dialog: Inter everywhere (including the former monospace labels) */
+.reg-dialog, .reg-dialog * , .reg-dialog .font-mono, .reg-dialog :is(input, textarea, select, button, code, pre) {
+  font-family: var(--font-inter), Inter, sans-serif;
+}
+
+@keyframes piggy-coin {
+  0%, 100% { transform: translateY(-6px); }
+  55% { transform: translateY(26px); opacity: 1; }
+  70% { transform: translateY(30px); opacity: 0; }
+  71% { transform: translateY(-6px); opacity: 0; }
+}
+.piggy-coin { animation: piggy-coin 3s ease-in infinite; }
+@media (prefers-reduced-motion: reduce) { .piggy-coin { animation: none; } }

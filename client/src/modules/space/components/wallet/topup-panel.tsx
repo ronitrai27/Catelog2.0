@@ -157,7 +157,7 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
                     {usd(p)}
                   </span>
                   {q.bonusPct > 0 ? (
-                    <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="rounded-sm bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
                       +{q.bonusPct}%
                     </span>
                   ) : (
@@ -173,7 +173,7 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
                   {num(q.totalCredits)} credits
                 </span>
                 {q.bonusCredits > 0 && (
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[10px] text-violet-600 dark:text-violet-400">
                     incl. {num(q.bonusCredits)} bonus
                   </span>
                 )}
@@ -220,8 +220,8 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
         </div>
 
         {upsell && quote && (
-          <div className="mt-4 flex items-center gap-2.5 rounded-lg border border-dashed border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5">
-            <TrendingUp className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="mt-4 flex items-center gap-2.5 rounded-sm border border-violet-200 bg-violet-50 px-3 py-2.5 dark:border-violet-500/30 dark:bg-violet-500/10">
+            <TrendingUp className="size-4 shrink-0 text-violet-600 dark:text-violet-300" />
             <p className="text-xs text-foreground">
               Add{" "}
               <strong>
@@ -236,7 +236,7 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
             <button
               type="button"
               onClick={() => setInput(String(upsell.at))}
-              className="ml-auto shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 cursor-pointer"
+              className="ml-auto shrink-0 rounded-sm bg-violet-100 px-2 py-1 text-[11px] font-medium text-violet-700 hover:bg-violet-200 dark:bg-violet-500/20 dark:text-violet-300 cursor-pointer"
             >
               Use {usd(upsell.at)}
             </button>
@@ -275,7 +275,7 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
             <dd
               className={
                 quote?.bonusCredits
-                  ? "font-medium text-emerald-600 dark:text-emerald-400"
+                  ? "font-medium text-violet-600 dark:text-violet-400"
                   : "text-muted-foreground"
               }
             >
@@ -302,7 +302,7 @@ export function TopupPanel({ currentCredits }: { currentCredits: number }) {
         </dl>
 
         {lastAdded !== null && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">
+          <div className="mt-4 flex items-center gap-2 rounded-sm border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300">
             <CheckCircle2 className="size-4" />
             {num(lastAdded)} credits added
           </div>

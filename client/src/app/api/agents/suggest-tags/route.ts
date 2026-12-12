@@ -15,13 +15,14 @@ Read the agent's description carefully: it says what the agent is built to do. C
 How to decide:
 1. First name the agent's main job in your head in a few words (e.g. "writes structured reports", "audits websites for SEO", "finds open jobs"). Every tag must describe that job, its output, or a feature the description states plainly.
 2. Match the job, not loose words. A keyword appearing in a tag's keyword list is NOT enough: "report" appears under Research, but an agent that WRITES reports is a writing agent, not a research agent.
-3. Research, Deep Research, Fact Checking, Market Research, Competitor Analysis: only when investigating or gathering information is the agent's own main job (it searches the web, collects sources, verifies or cites facts). Never just because it produces a report, document or summary, or uses AI models.
+3. Research, Deep Research, Fact Checking: only when gathering, searching or verifying information is the agent's own main job. Never just because it produces a report, document or summary, or uses AI models. Market Research and Competitor Analysis: use them whenever the agent's deliverable analyses a market, customers or competitors, even from the model's own knowledge. Strategy agents (go-to-market, positioning, ICP, launch or pricing plans) deserve gtm-strategy and business-strategy.
 4. Do not tag the tools or models it is built with (Claude, GPT, LangGraph...) unless the catalogue has a feature tag for exactly that and the description stresses it.
-5. Return 2 to ${MAX_TAGS} tags. Look at the job from every side (what it produces, how it improves it, what the buyer gets back, features stated plainly, like file output) before settling on fewer. Return fewer than ${MAX_TAGS} only when no more truly fit; a wrong tag is worse than a missing one.
+5. Return exactly ${MAX_TAGS} tags whenever the catalogue has that many that fit. Use every angle in the description: its main job, each deliverable it produces (e.g. market analysis, competitor analysis, customer profile, plan), who it is for, and plainly stated features (structured output, long running, no web access is NOT a tag). Aim for ${MAX_TAGS}; drop to 3 only if a fourth would clearly be wrong, and never below 2. Order by importance.
 6. Only ids from the catalogue below. Never invent ids.
 Examples:
 - "Report writing agent. Helps create longer, structured and beautiful reports to submit. Made with Claude." -> writing tags such as content-writing, proofreading or rewriting; NOT research or deep-research.
 - "Searches the web, cross-checks sources and writes a cited briefing." -> research, deep-research, fact-checking.
+- "Takes a product description and returns a go-to-market report: market research, competitors, ICP and a 30/60/90 plan." -> gtm-strategy, market-research, competitor-analysis, business-strategy.
 - "A long background job that cleans CSV files" -> data tags; NOT jobs-careers.
 Reply with JSON only: {"tags": ["id1", "id2"]}
 
@@ -80,7 +81,7 @@ function askGroq(key: string, description: string): Promise<Response> {
       body: JSON.stringify({
         model: MODEL,
         temperature: 0.2,
-        reasoning_effort: "low",
+        reasoning_effort: "medium",
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM },

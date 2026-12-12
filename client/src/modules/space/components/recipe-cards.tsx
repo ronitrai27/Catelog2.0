@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { IsoLayersIcon } from "./iso-icons";
+import { PipelineArt, SkillsArt } from "./recipe-art";
 
 interface Recipe {
   id: string;
@@ -181,26 +184,6 @@ function SeoArt() {
   );
 }
 
-function PipelineArt() {
-  return (
-    <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
-      {[28, 106].map((x, i) => (
-        <g key={x} className="recipe-lead" style={{ animationDelay: `${i * 0.8}s` }}>
-          <rect x={x - 22} y="40" width="56" height="40" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
-          <circle cx={x + 6} cy="60" r="8" fill={ACCENT_SOFT} />
-        </g>
-      ))}
-      <g className="recipe-lead" style={{ animationDelay: "1.6s" }}>
-        <rect x="170" y="40" width="56" height="40" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
-        <circle cx="198" cy="60" r="8" fill={ACCENT} />
-      </g>
-      {[68, 146].map((x) => (
-        <path key={x} d={`M${x} 60h24`} stroke={ACCENT} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="3 5" />
-      ))}
-    </svg>
-  );
-}
-
 function SelfHostedArt() {
   return (
     <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
@@ -210,20 +193,6 @@ function SelfHostedArt() {
           <circle cx="66" cy={y + 12} r="4" fill={ACCENT} />
           <rect x="80" y={y + 9} width={70 + i * 10} height="6" rx="3" fill={ACCENT_SOFT} />
           <rect x="166" y={y + 9} width="16" height="6" rx="3" className="fill-neutral-200 dark:fill-neutral-700" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-function SkillsArt() {
-  return (
-    <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
-      {[0, 1, 2].map((i) => (
-        <g key={i} className="recipe-lead" style={{ animationDelay: `${i * 0.7}s` }}>
-          <rect x={34 + i * 62} y="30" width="52" height="60" rx="10" className="fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700" />
-          <path d={`M${60 + i * 62} 44l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z`} fill={i === 1 ? ACCENT : ACCENT_SOFT} />
-          <rect x={44 + i * 62} y="76" width="32" height="5" rx="2.5" className="fill-neutral-200 dark:fill-neutral-700" />
         </g>
       ))}
     </svg>
@@ -304,7 +273,32 @@ export function RecipeCards({
   // random pick after mount (not during render) so server and client markup match
   const [shown, setShown] = useState<Recipe[]>(() => RECIPES.slice(0, SHOWN));
   useEffect(() => setShown(shuffle(RECIPES).slice(0, SHOWN)), []);
+  const change = () =>
+    setShown((cur) => {
+      // prefer recipes not currently shown so the change is always visible
+      const ids = new Set(cur.map((r) => r.id));
+      const fresh = shuffle(RECIPES.filter((r) => !ids.has(r.id)));
+      const rest = shuffle(RECIPES.filter((r) => ids.has(r.id)));
+      return [...fresh, ...rest].slice(0, SHOWN);
+    });
   return (
+    <>
+      <div className="flex items-center justify-between mb-2 2xl:mb-2.5 px-1">
+        <span className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
+          <IsoLayersIcon className="size-4 2xl:size-[18px]" />
+          Try These Recipes
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={change}
+          className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          <RefreshCw className="size-3" />
+          New
+        </Button>
+      </div>
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 2xl:gap-4">
       {shown.map(({ id, title, prompt, tags, Art }) => (
         <button
@@ -342,5 +336,6 @@ export function RecipeCards({
         </button>
       ))}
     </div>
+    </>
   );
 }

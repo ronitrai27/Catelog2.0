@@ -1,6 +1,6 @@
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
-import type { AgentStream } from "catelog";
+import { createLangChainUsageHandler, type AgentStream, type AgentUsage } from "catelog";
 import { ask, cheapTier, writerTier } from "./llm.js";
 import { DISCLAIMER, type GtmInput, type GtmOutput } from "./schema.js";
 
@@ -31,14 +31,13 @@ const brief = (i: GtmInput) =>
   ].join("\n");
 
 const streamOf = (config: RunnableConfig) => config.configurable?.stream as AgentStream | undefined;
-const signalOf = (config: RunnableConfig) => config.signal;
 
 async function plan(state: S, config: RunnableConfig): Promise<Partial<S>> {
   const r = await ask(
     () => cheapTier(700),
     SYSTEM,
     `${brief(state.input)}\n\nIn at most 120 words, list the 5 most important questions this go-to-market analysis must answer for this specific product. Number them.`,
-    signalOf(config),
+    config,
   );
   return { plan: r.text, models: [r.model] };
 }
@@ -48,7 +47,7 @@ async function market(state: S, config: RunnableConfig): Promise<Partial<S>> {
     () => cheapTier(1400),
     SYSTEM,
     `${brief(state.input)}\n\nKey questions:\n${state.plan}\n\nWrite the MARKET RESEARCH section, max 300 words: market size and growth (estimates), 3 trends, 3 opportunities, 3 risks.`,
-    signalOf(config),
+    config,
   );
   return { market: r.text, models: [r.model] };
 }
@@ -58,7 +57,7 @@ async function competitors(state: S, config: RunnableConfig): Promise<Partial<S>
     () => cheapTier(1400),
     SYSTEM,
     `${brief(state.input)}\n\nKey questions:\n${state.plan}\n\nWrite the COMPETITOR ANALYSIS section, max 300 words: 4 likely competitors or substitutes (real, well-known ones only), one line each on their strength and weakness, then the 2 gaps this product can exploit.`,
-    signalOf(config),
+    config,
   );
   return { competitors: r.text, models: [r.model] };
 }
@@ -68,7 +67,7 @@ async function icp(state: S, config: RunnableConfig): Promise<Partial<S>> {
     () => cheapTier(1200),
     SYSTEM,
     `${brief(state.input)}\n\nMarket research:\n${state.market}\n\nCompetitors:\n${state.competitors}\n\nWrite the ICP AND POSITIONING section, max 250 words: the ideal customer profile (role, company size, trigger event, pain), a one-sentence value proposition, and 3 messaging pillars.`,
-    signalOf(config),
+    config,
   );
   return { icp: r.text, models: [r.model] };
 }
@@ -78,7 +77,7 @@ async function gtmPlan(state: S, config: RunnableConfig): Promise<Partial<S>> {
     () => cheapTier(1500),
     SYSTEM,
     `${brief(state.input)}\n\nICP and positioning:\n${state.icp}\n\nCompetitors:\n${state.competitors}\n\nWrite the GTM PLAN section, max 350 words: the top 3 channels with why, pricing guidance, and a 30/60/90-day plan with 3 bullets each. Fit the budget.`,
-    signalOf(config),
+    config,
   );
   return { gtm: r.text, models: [r.model] };
 }
@@ -91,7 +90,7 @@ async function writer(state: S, config: RunnableConfig): Promise<Partial<S>> {
     () => writerTier(500),
     SYSTEM,
     `${brief(state.input)}\n\nMarket:\n${state.market}\n\nCompetitors:\n${state.competitors}\n\nICP:\n${state.icp}\n\nPlan:\n${state.gtm}\n\nWrite an executive summary of 3 to 4 sentences for a founder. State the main opportunity, the sharpest positioning angle and the first move to make. Plain text, no headings.`,
-    signalOf(config),
+    config,
     (chunk) => stream?.delta(chunk),
   );
   return { summary: r.text, models: [r.model] };
@@ -149,12 +148,17 @@ export function assemble(state: S): GtmOutput {
 /** Runs the whole graph, reporting each finished node through `onNode`. */
 export async function runGtm(
   input: GtmInput,
-  opts: { stream?: AgentStream; signal?: AbortSignal; onNode?: (node: string) => void },
+  opts: { stream?: AgentStream; usage?: AgentUsage; signal?: AbortSignal; onNode?: (node: string) => void },
 ): Promise<GtmOutput> {
   let state: Partial<S> = {};
   const updates = await graph.stream(
     { input },
-    { streamMode: "updates", signal: opts.signal, configurable: { stream: opts.stream } },
+    {
+      streamMode: "updates",
+      signal: opts.signal,
+      configurable: { stream: opts.stream },
+      callbacks: opts.usage ? [createLangChainUsageHandler(opts.usage)] : undefined,
+    },
   );
   for await (const update of updates) {
     for (const [node, patch] of Object.entries(update as Record<string, Partial<S>>)) {

@@ -413,12 +413,6 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
           <Fade show={!sent} delay={0.48}>
             {/* Try These Recipes: 4 Compact Gradient Boxes */}
             <div className="w-full mt-6 2xl:mt-7">
-              <div className="flex items-center justify-between mb-2 2xl:mb-2.5 px-1">
-                <span className="text-xs font-semibold uppercase tracking-wider ">
-                  Try These Recipes
-                </span>
-              </div>
-
               <RecipeCards onSelect={handleSelectRecipe} />
             </div>
           </Fade>

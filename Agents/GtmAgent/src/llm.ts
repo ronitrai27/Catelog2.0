@@ -1,6 +1,7 @@
 import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatGroq } from "@langchain/groq";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { RunnableConfig } from "@langchain/core/runnables";
 import type { BaseMessage } from "@langchain/core/messages";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 
@@ -23,7 +24,7 @@ function haiku(maxTokens: number): Tier {
   }
   return {
     name: HAIKU_MODEL(),
-    model: new ChatAnthropic({ model: HAIKU_MODEL(), maxTokens, temperature: 0.3 }),
+    model: new ChatAnthropic({ model: HAIKU_MODEL(), maxTokens }),
   };
 }
 
@@ -74,14 +75,16 @@ export async function ask(
   tier: () => Tier,
   system: string,
   user: string,
-  signal?: AbortSignal,
+  config?: RunnableConfig,
   onToken?: (chunk: string) => void,
 ): Promise<AskResult> {
+  const signal = config?.signal;
+  const callOpts = { signal, callbacks: config?.callbacks };
   const run = async (t: Tier): Promise<AskResult> => {
     const messages = [new SystemMessage(system), new HumanMessage(user)];
     if (onToken) {
       let text = "";
-      for await (const chunk of await t.model.stream(messages, { signal })) {
+      for await (const chunk of await t.model.stream(messages, callOpts)) {
         const piece = textOf(chunk);
         if (piece) {
           text += piece;
@@ -90,7 +93,7 @@ export async function ask(
       }
       return { text: text.trim(), model: t.name };
     }
-    const res = await t.model.invoke(messages, { signal });
+    const res = await t.model.invoke(messages, callOpts);
     return { text: textOf(res).trim(), model: t.name };
   };
 

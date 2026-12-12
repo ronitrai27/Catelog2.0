@@ -1053,7 +1053,7 @@ export function DryRunStep({
               {requiredFields.map(renderField)}
               {optionalFields.length > 0 && (
                 <Collapsible className="group/opt">
-                  <CollapsibleTrigger className="group/trig flex w-full items-center justify-between rounded-md bg-muted/60 hover:bg-muted px-3 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer">
+                  <CollapsibleTrigger className="group/trig flex w-full items-center justify-between rounded-sm border border-neutral-300 dark:border-transparent bg-neutral-50 dark:bg-muted/60 hover:bg-neutral-100 dark:hover:bg-muted px-3 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer">
                     <span>Optional fields ({optionalFields.length})</span>
                     <ChevronDown className="size-3.5 text-foreground transition-transform group-data-[panel-open]/trig:rotate-180" />
                   </CollapsibleTrigger>

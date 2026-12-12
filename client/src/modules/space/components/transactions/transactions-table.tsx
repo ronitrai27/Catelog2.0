@@ -123,22 +123,68 @@ function reference(tx: Tx) {
   return "-";
 }
 
-/** Decorative wave lines on the right edge of a stat card. */
-function Waves({ className }: { className?: string }) {
+/** Illustration on the right edge of a stat card. */
+function Illustration({ src }: { src: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      aria-hidden
+      className="pointer-events-none absolute right-4 top-1/2 h-[120%] max-h-36 -translate-y-1/2 object-contain mix-blend-multiply dark:opacity-80 dark:mix-blend-normal"
+    />
+  );
+}
+
+/** Light purple + white piggy bank vector with a coin dropping into the slot. */
+function PiggyBank() {
+  const ink = "#5b4bb0";
   return (
     <svg
       aria-hidden
-      viewBox="0 0 200 100"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      className={`pointer-events-none absolute -right-2 bottom-0 h-full w-52 opacity-25 ${className ?? ""}`}
+      viewBox="0 0 200 170"
+      className="pointer-events-none absolute right-6 top-1/2 h-[115%] max-h-36 -translate-y-1/2"
     >
-      <path d="M0 80 C30 40 60 100 100 60 S170 20 200 50" />
-      <path d="M0 90 C30 55 60 105 100 72 S170 35 200 62" opacity=".7" />
-      <path d="M0 100 C30 70 60 110 100 85 S170 50 200 75" opacity=".5" />
-      <circle cx="165" cy="28" r="14" opacity=".6" />
-      <circle cx="165" cy="28" r="26" opacity=".3" />
+      <defs>
+        <linearGradient id="pg-body" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.55" stopColor="#ede9fe" />
+          <stop offset="1" stopColor="#c4b5fd" />
+        </linearGradient>
+        <linearGradient id="pg-coin" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ddd6fe" />
+          <stop offset="1" stopColor="#a78bfa" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="100" cy="158" rx="62" ry="6" fill="#c4b5fd" opacity="0.45" />
+      {/* legs */}
+      <rect x="62" y="124" width="20" height="30" rx="8" fill="#ddd6fe" stroke={ink} strokeWidth="2" />
+      <rect x="118" y="124" width="20" height="30" rx="8" fill="#ddd6fe" stroke={ink} strokeWidth="2" />
+      {/* tail */}
+      <path d="M160 96c12-4 18 6 10 12-6 4-12-2-6-6" fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" />
+      {/* body */}
+      <ellipse cx="100" cy="98" rx="64" ry="50" fill="url(#pg-body)" stroke={ink} strokeWidth="2" />
+      {/* ear */}
+      <path d="M104 56 114 36 132 56Z" fill="#ede9fe" stroke={ink} strokeWidth="2" strokeLinejoin="round" />
+      {/* snout */}
+      <ellipse cx="40" cy="104" rx="11" ry="15" fill="#c4b5fd" stroke={ink} strokeWidth="2" />
+      <circle cx="38" cy="99" r="1.8" fill={ink} />
+      <circle cx="38" cy="109" r="1.8" fill={ink} />
+      {/* eye */}
+      <circle cx="68" cy="86" r="3.5" fill={ink} />
+      {/* cheek */}
+      <ellipse cx="72" cy="104" rx="8" ry="5" fill="#ddd6fe" opacity="0.8" />
+      {/* coin slot */}
+      <rect x="86" y="52" width="28" height="5" rx="2.5" fill={ink} />
+      {/* coin dropping in */}
+      <g className="piggy-coin">
+        <circle cx="100" cy="22" r="15" fill="url(#pg-coin)" stroke={ink} strokeWidth="2" />
+        <circle cx="100" cy="22" r="10" fill="none" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="1.5" />
+        <text x="100" y="27" textAnchor="middle" fontSize="14" fontWeight="700" fill={ink} fontFamily="Inter, sans-serif">$</text>
+      </g>
+      {/* sparkles */}
+      <path d="M148 40q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8Z" fill="#a78bfa" className="recipe-twinkle" />
+      <path d="M170 64q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5Z" fill="#c4b5fd" className="recipe-twinkle" style={{ animationDelay: "0.8s" }} />
     </svg>
   );
 }
@@ -181,8 +227,8 @@ export function TransactionsTable() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="relative overflow-hidden rounded-xl border border-neutral-300 bg-linear-to-br from-white via-neutral-100 to-neutral-200 p-5 dark:border-neutral-700 dark:from-neutral-950 dark:via-neutral-900 dark:to-neutral-800">
-            <Waves className="text-emerald-600" />
+          <div className="relative overflow-hidden rounded-sm border border-neutral-300 bg-neutral-50 p-5 dark:border-neutral-700 dark:bg-neutral-900">
+            <PiggyBank />
             <div className="relative z-10">
               <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 <ArrowDownLeft className="size-3.5 text-emerald-600" /> Credited
@@ -195,8 +241,8 @@ export function TransactionsTable() {
               </div>
             </div>
           </div>
-          <div className="relative overflow-hidden rounded-xl border border-neutral-300 bg-linear-to-br from-white via-neutral-100 to-neutral-200 p-5 dark:border-neutral-700 dark:from-neutral-950 dark:via-neutral-900 dark:to-neutral-800">
-            <Waves className="text-red-600" />
+          <div className="relative overflow-hidden rounded-sm border border-neutral-300 bg-neutral-50 p-5 dark:border-neutral-700 dark:bg-neutral-900">
+            <Illustration src="/wallet/debit-card.png" />
             <div className="relative z-10">
               <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 <ArrowUpRight className="size-3.5 text-red-600" /> Debited

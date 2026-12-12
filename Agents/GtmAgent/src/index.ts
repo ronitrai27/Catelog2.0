@@ -13,7 +13,7 @@ const agent = createAgent({
   inputSchema: GtmInputSchema,
   outputSchema: GtmOutputSchema,
 
-  async execute({ input, stream, signal }) {
+  async execute({ input, stream, signal, usage }) {
     if (!process.env.GROQ_API_KEY && !process.env.ANTHROPIC_API_KEY) {
       throw agentError("NOT_CONFIGURED", "This agent has no model key configured.");
     }
@@ -21,6 +21,7 @@ const agent = createAgent({
     try {
       const output = await runGtm(input, {
         stream,
+        usage,
         signal,
         onNode: (node) => {
           const p = NODE_PROGRESS[node];

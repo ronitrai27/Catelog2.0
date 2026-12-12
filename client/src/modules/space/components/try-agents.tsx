@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useQuery } from "convex/react";
 import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Star, Sparkles, Plus, FolderDownIcon, Brain } from "lucide-react";
+import { Star, Plus } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { IsoCubeIcon } from "./iso-icons";
 import { api } from "../../../../convex/_generated/api";
 import { tagById } from "@/lib/agent-tags";
 import { uniqueModelIcons } from "@/lib/agent-display";
@@ -69,9 +71,21 @@ export function TryAgents() {
     <div className="w-full mb-5 2xl:mb-7 mt-10">
       <div className="flex items-center justify-between mb-2 2xl:mb-2.5 px-1">
         <span className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
-          <Brain className="size-3 2xl:size-3.5 text-muted-foreground" />
+          <IsoCubeIcon className="size-4 2xl:size-[18px]" />
           Try these Agents
         </span>
+        <Link
+          href="/space/marketplace"
+          className={buttonVariants({
+            variant: "ghost",
+            size: "sm",
+            className:
+              "h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
+          })}
+        >
+          View All
+          <Plus className="size-3" />
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 2xl:gap-3">

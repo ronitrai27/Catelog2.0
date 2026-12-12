@@ -33,6 +33,8 @@ export const AGENT_TAGS: AgentTag[] = [
   { id: "research", label: "Research", group: "category", keywords: ["web research", "investigate", "find information", "report", "literature review", "due diligence", "briefing", "analysis"] },
   { id: "deep-research", label: "Deep Research", group: "category", keywords: ["multi-source", "long report", "comprehensive", "in-depth", "citations", "whitepaper"] },
   { id: "competitor-analysis", label: "Competitor Analysis", group: "category", keywords: ["competitor", "competitive intelligence", "benchmark", "swot", "market positioning", "alternatives"] },
+  { id: "gtm-strategy", label: "Go-to-Market (GTM)", group: "category", keywords: ["gtm", "go to market", "go-to-market", "launch plan", "positioning", "messaging", "icp", "ideal customer profile", "pricing strategy", "channels", "30 60 90", "growth plan", "startup", "product launch"] },
+  { id: "business-strategy", label: "Business Strategy", group: "category", keywords: ["strategy", "business plan", "swot", "roadmap", "business model", "founder", "startup advice", "opportunity analysis", "planning"] },
   { id: "market-research", label: "Market Research", group: "category", keywords: ["market size", "trends", "industry report", "customer research", "tam", "survey analysis"] },
   { id: "fact-checking", label: "Fact Checking", group: "category", keywords: ["verify claims", "misinformation", "source check", "validation", "debunk"] },
   { id: "summarization", label: "Summarization", group: "category", keywords: ["summarize", "summary", "tldr", "digest", "condense", "abstract", "key points"] },

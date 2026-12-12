@@ -19,7 +19,7 @@ plan ─┬─ market ───────┐
 ```bash
 cp .env.example .env     # add GROQ_API_KEY and/or ANTHROPIC_API_KEY
 pnpm install
-pnpm start               # http://localhost:3000  (/health /schema /execute)
+pnpm start               # http://localhost:4200  (/health /schema /execute)
 pnpm test:local          # one full run in the terminal
 ```
 
