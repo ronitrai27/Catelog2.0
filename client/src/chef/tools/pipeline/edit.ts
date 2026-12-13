@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import type { Op, PipelineView } from "../../../../convex/lib/pipelineOps";
+import { toolSignal } from "../context";
 import { parsePipelineSelection } from "../selection";
-import { NO_PIPELINE, PLAN, fail, findStep, isFail, pid, readPipeline, request, thrown, type PipeResult } from "./shared";
+import { connectWithModel } from "./link";
+import { NO_PIPELINE, PLAN, fail, findStep, isFail, pid, readPipeline, request, thrown, warn, type PipeResult } from "./shared";
 
 const StepRef = z.union([z.string(), z.number()]).describe('The step: its id from the pipeline text (s2), its position (2) or its agent\'s name.');
 const AgentRef = z.string().trim().min(1).max(80).describe("The agent's slug from pipeline_find_agents or the user's pick (its name works too).");
@@ -84,11 +86,20 @@ export async function pipelineEdit(rawArgs: unknown): Promise<PipeResult> {
 
     const r = await req.convex.mutation(api.pipelines.applyOps, { ...(current ? { pipelineId: pid(current) } : {}), ops: out });
     if (!r.ok) return fail(`Nothing was changed: ${r.message} Fix that and call pipeline_edit again.`);
-    const v = r.pipeline as PipelineView;
+    let v = r.pipeline as PipelineView;
     req.pipelineId = v.id;
+    // the steps changed: match what the rules could not. The pipeline is already saved, whatever happens here
+    let unmatched = false;
+    if (out.some((o) => o.op !== "rename")) {
+      const linked = await connectWithModel(req, v.id, toolSignal.getStore());
+      v = linked.view ?? v;
+      unmatched = linked.failed;
+      if (unmatched) warn("pipeline-unmatched", "Some steps weren't auto-connected", "Fill the empty fields on the pipeline card.");
+    }
+    for (const [i, w] of v.warnings.entries()) warn(`pipeline-warning-${i}`, "Check your pipeline", w);
     return {
       ok: true,
-      text: `${r.created ? "Created the pipeline. " : ""}${r.log.join(" ")}\n\n${v.text}\n\n${nextStep(v)}`,
+      text: `${r.created ? "Created the pipeline. " : ""}${r.log.join(" ")}\n\n${v.text}\n\n${nextStep(v)}${unmatched ? "\nAutomatic field matching was unavailable for some steps: say so in a few words." : ""}`,
       card: { pipelineId: v.id },
     };
   } catch (e) {

@@ -33,6 +33,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RegisterOpenSourceDialog } from "@/modules/space/components/open-source/register-open-source-dialog";
+import { RegisterSkillDialog } from "@/modules/space/components/skills/register-skill-dialog";
 
 type PythonPm = "pip" | "uv" | "poetry";
 type TsPm = "npm" | "pnpm" | "yarn" | "bun";
@@ -252,6 +255,132 @@ const features = [
   },
 ];
 
+type Step = (typeof steps)[number];
+
+const selfHostedToml = `schema_version = 1
+
+[agent]
+name = "My Agent"
+tagline = "Researches on your own machine"
+runtime = ["cli", "docker"]
+
+[install]
+command = "pip install my-agent"
+
+[stack]
+models = ["gpt-oss-120b"]
+frameworks = ["LangGraph"]
+
+[requirements]
+env = ["OPENAI_API_KEY"]`;
+
+const skillMd = `---
+name: my-skill
+description: What the skill does and when to use it
+---
+
+# My Skill
+
+1. Read the user's request.
+2. Follow these steps.
+3. Return the result.`;
+
+const otherPaths: {
+  id: "selfhosted" | "skill";
+  title: string;
+  subtitle: string;
+  action: string;
+  file: string;
+  code: string;
+  points: { icon: typeof Box; title: string; description: string }[];
+  stepsTitle: string;
+  stepsSubtitle: string;
+  steps: Step[];
+}[] = [
+  {
+    id: "selfhosted",
+    title: "Self-hosted agents",
+    subtitle: "Open-source agents people install and run themselves. Listed free, never run by Catelog.",
+    action: "Register self-hosted agent",
+    file: "catelog.toml",
+    code: selfHostedToml,
+    points: [
+      { icon: Server, title: "Runs on their machine", description: "CLI, Docker, desktop, MCP, server or daemon" },
+      { icon: ShieldCheck, title: "Open-source license", description: "MIT, Apache-2.0, GPL and similar" },
+      { icon: FileText, title: "Optional catelog.toml", description: "Fills in the profile for you" },
+      { icon: Key, title: "Names only for secrets", description: "List env variables, never their values" },
+    ],
+    stepsTitle: "Publish a self-hosted agent in 3 steps",
+    stepsSubtitle: "From a GitHub repository to a marketplace listing.",
+    steps: [
+      { icon: FileCode2, title: "Add catelog.toml", description: "Put it at the root of your public GitHub repository, next to the README and LICENSE.", snippet: "catelog.toml" },
+      { icon: Upload, title: "Submit the repository", description: "Paste the GitHub URL. We read the license, README and manifest for you.", snippet: "github.com/owner/repo" },
+      { icon: Rocket, title: "Complete and publish", description: "Check the profile, add screenshots or a demo, and accept the legal notice.", snippet: "Profile → Assets → Agreement" },
+    ],
+  },
+  {
+    id: "skill",
+    title: "Skills",
+    subtitle: "A SKILL.md package people install in their own agent. Listed free.",
+    action: "Publish a skill",
+    file: "SKILL.md",
+    code: skillMd,
+    points: [
+      { icon: Box, title: "One SKILL.md", description: "Name and description are required" },
+      { icon: Package, title: "GitHub or ZIP", description: "Submit a public repository or upload a file" },
+      { icon: ShieldCheck, title: "Checked before listing", description: "Quality, license and compatibility" },
+      { icon: FileText, title: "No secrets", description: "Keep keys, passwords and private URLs out" },
+    ],
+    stepsTitle: "Publish a skill in 3 steps",
+    stepsSubtitle: "From SKILL.md to the skills library.",
+    steps: [
+      { icon: FileCode2, title: "Write SKILL.md", description: "Start with a name and a description, then the instructions your agent should follow.", snippet: "name: my-skill" },
+      { icon: Upload, title: "Submit the source", description: "Paste a GitHub folder URL or upload a ZIP. We read the details from SKILL.md.", snippet: "Source → Details" },
+      { icon: Rocket, title: "Pass checks and publish", description: "Review the checks, pick a license and accept the legal notice.", snippet: "Checks → Legal → Publish" },
+    ],
+  },
+];
+
+function PublishSteps({ title, subtitle, items }: { title: string; subtitle: string; items: Step[] }) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">{title}</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+        </div>
+        <Link
+          href="/docs"
+          className="text-xs font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer"
+        >
+          <span>View detailed guide</span>
+          <ArrowRight className="size-3" />
+        </Link>
+      </div>
+
+      <ol className="grid grid-cols-1 md:grid-cols-3 gap-px rounded-xl border border-border bg-border overflow-hidden">
+        {items.map((step, i) => (
+          <li key={step.title} className="flex flex-col gap-4 p-5 bg-linear-to-br from-card to-muted/70">
+            <div className="flex items-center justify-between">
+              <div className="size-8 rounded-md border border-border bg-muted/50 flex items-center justify-center">
+                <step.icon className="size-4 text-foreground" />
+              </div>
+              <span className="text-[11px] font-mono text-muted-foreground">0{i + 1}</span>
+            </div>
+            <div>
+              <h3 className="text-sm font-medium text-foreground">{step.title}</h3>
+              <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">{step.description}</p>
+            </div>
+            <code className="mt-auto self-start rounded-md border border-border bg-muted/50 px-2 py-1 text-[11px] font-mono text-foreground/80">
+              {step.snippet}
+            </code>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 const KEYWORDS = /^(from|import|const|await|async|new|return)$/;
 
 /** Code panels stay dark in both themes. */
@@ -330,10 +459,11 @@ function CodeCard<T extends Pm>({
   icon: string;
   language: string;
   code: string;
-  managers: T[];
-  commands: Record<T, string>;
+  /** Left out for a plain file (catelog.toml, SKILL.md): no install command to offer. */
+  managers?: T[];
+  commands?: Record<T, string>;
 }) {
-  const [pm, setPm] = useState<T>(managers[0]);
+  const [pm, setPm] = useState<T | undefined>(managers?.[0]);
   const [open, setOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -373,6 +503,7 @@ function CodeCard<T extends Pm>({
           </span>
         </div>
 
+        {pm && managers && commands && (
         <div className="relative flex items-center" ref={ref}>
           <div className="flex items-center rounded-md border border-neutral-700/80 bg-neutral-900/90">
             <button
@@ -422,6 +553,7 @@ function CodeCard<T extends Pm>({
             </div>
           )}
         </div>
+        )}
       </div>
 
       <div className="relative p-4 font-mono text-xs leading-relaxed overflow-x-auto flex-1">
@@ -563,6 +695,7 @@ function AgentPromptDialog({
 
 export default function CreatorPage() {
   const [promptOpen, setPromptOpen] = useState(false);
+  const [dialog, setDialog] = useState<"selfhosted" | "skill" | null>(null);
 
   return (
     <div className="flex-1 h-full overflow-y-auto scrollbar-thin px-6 py-8 lg:px-10 space-y-8 bg-background">
@@ -687,157 +820,159 @@ export default function CreatorPage() {
         </div>
       </section>
 
-      {/* Catelog SDK */}
-      <section id="sdk" className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-semibold text-foreground">
-              Catelog SDK
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Available for Python and TypeScript. Lightweight, framework
-              agnostic and production ready.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <RainbowButton
-              type="button"
-              size="sm"
-              onClick={() => setPromptOpen(true)}
-              title="Copy agent prompt"
-              className="h-9 rounded-md px-3.5 text-xs font-medium gap-1.5 cursor-pointer"
-            >
-              <span>Copy Agent Prompt</span>
-              <Copy className="size-3.5 opacity-80" />
-            </RainbowButton>
+      {/* One tab per way of publishing */}
+      <Tabs defaultValue="sdk" className="gap-6">
+        <TabsList className="h-10! p-1">
+          <TabsTrigger value="sdk" className="px-4">SDK agents</TabsTrigger>
+          <TabsTrigger value="selfhosted" className="px-4">Self-hosted</TabsTrigger>
+          <TabsTrigger value="skill" className="px-4">Skills</TabsTrigger>
+        </TabsList>
 
-            <a
-              href="https://github.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-medium border border-border bg-white text-black hover:bg-muted transition-colors cursor-pointer"
-            >
-              <Image
-                src="/github.png"
-                alt="GitHub"
-                width={14}
-                height={14}
-                className="dark:invert"
-              />
-              <span>View on GitHub</span>
-              <ExternalLink className="size-3 text-muted-foreground" />
-            </a>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <CodeCard
-            className="lg:col-span-5"
-            icon="/python.png"
-            language="Python"
-            code={pythonCode}
-            managers={["pip", "uv", "poetry"] as PythonPm[]}
-            commands={pythonCommands}
-          />
-          <CodeCard
-            className="lg:col-span-4"
-            icon="/typescript.png"
-            language="TypeScript"
-            code={tsCode}
-            managers={["npm", "pnpm", "yarn", "bun"] as TsPm[]}
-            commands={tsCommands}
-          />
-
-          {/* Features, docs & demo */}
-          <div className="lg:col-span-3 flex flex-col justify-between rounded-xl border border-border bg-card p-4">
-            <div className="space-y-4">
-              {features.map((f) => (
-                <div key={f.title} className="flex items-start gap-3">
-                  <f.icon className="size-4 text-muted-foreground shrink-0 mt-0.5" />
-                  <div className="leading-tight">
-                    <p className="text-xs font-medium text-foreground">
-                      {f.title}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {f.description}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-4 border-t border-border flex flex-col gap-2 mt-4">
-              <Link
-                href="/docs"
-                className="w-full inline-flex items-center justify-between px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
-              >
-                <span>Read documentation</span>
-                <ArrowRight className="size-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  alert("Interactive SDK playground & demo sandbox loading...");
-                }}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border border-border hover:bg-muted text-foreground transition-colors cursor-pointer"
-              >
-                <Play className="size-3 fill-current" />
-                <span>Try quick demo</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Publish your agent in 3 steps */}
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">
-              Publish your agent in 3 steps
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              From install to live on the marketplace.
-            </p>
-          </div>
-          <Link
-            href="/docs"
-            className="text-xs font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <span>View detailed guide</span>
-            <ArrowRight className="size-3" />
-          </Link>
-        </div>
-
-        <ol className="grid grid-cols-1 md:grid-cols-3 gap-px rounded-xl border border-border bg-border overflow-hidden">
-          {steps.map((step, i) => (
-            <li
-              key={step.title}
-              className="flex flex-col gap-4 p-5 bg-linear-to-br from-card to-muted/70"
-            >
-              <div className="flex items-center justify-between">
-                <div className="size-8 rounded-md border border-border bg-muted/50 flex items-center justify-center">
-                  <step.icon className="size-4 text-foreground" />
-                </div>
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  0{i + 1}
-                </span>
-              </div>
+        <TabsContent value="sdk" className="space-y-8">
+          {/* Catelog SDK */}
+          <section id="sdk" className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <h3 className="text-sm font-medium text-foreground">
-                  {step.title}
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                  {step.description}
+                <h2 className="text-base sm:text-lg font-semibold text-foreground">
+                  Catelog SDK
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Available for Python and TypeScript. Lightweight, framework
+                  agnostic and production ready.
                 </p>
               </div>
-              <code className="mt-auto self-start rounded-md border border-border bg-muted/50 px-2 py-1 text-[11px] font-mono text-foreground/80">
-                {step.snippet}
-              </code>
-            </li>
-          ))}
-        </ol>
-      </section>
+              <div className="flex items-center gap-2">
+                <RainbowButton
+                  type="button"
+                  size="sm"
+                  onClick={() => setPromptOpen(true)}
+                  title="Copy agent prompt"
+                  className="h-9 rounded-md px-3.5 text-xs font-medium gap-1.5 cursor-pointer"
+                >
+                  <span>Copy Agent Prompt</span>
+                  <Copy className="size-3.5 opacity-80" />
+                </RainbowButton>
+
+                <a
+                  href="https://github.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-medium border border-border bg-white text-black hover:bg-muted transition-colors cursor-pointer"
+                >
+                  <Image
+                    src="/github.png"
+                    alt="GitHub"
+                    width={14}
+                    height={14}
+                    className="dark:invert"
+                  />
+                  <span>View on GitHub</span>
+                  <ExternalLink className="size-3 text-muted-foreground" />
+                </a>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <CodeCard
+                className="lg:col-span-5"
+                icon="/python.png"
+                language="Python"
+                code={pythonCode}
+                managers={["pip", "uv", "poetry"] as PythonPm[]}
+                commands={pythonCommands}
+              />
+              <CodeCard
+                className="lg:col-span-4"
+                icon="/typescript.png"
+                language="TypeScript"
+                code={tsCode}
+                managers={["npm", "pnpm", "yarn", "bun"] as TsPm[]}
+                commands={tsCommands}
+              />
+
+              {/* Features, docs & demo */}
+              <div className="lg:col-span-3 flex flex-col justify-between rounded-xl border border-border bg-card p-4">
+                <div className="space-y-4">
+                  {features.map((f) => (
+                    <div key={f.title} className="flex items-start gap-3">
+                      <f.icon className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                      <div className="leading-tight">
+                        <p className="text-xs font-medium text-foreground">
+                          {f.title}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          {f.description}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-4 border-t border-border flex flex-col gap-2 mt-4">
+                  <Link
+                    href="/docs"
+                    className="w-full inline-flex items-center justify-between px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
+                  >
+                    <span>Read documentation</span>
+                    <ArrowRight className="size-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      alert("Interactive SDK playground & demo sandbox loading...");
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border border-border hover:bg-muted text-foreground transition-colors cursor-pointer"
+                  >
+                    <Play className="size-3 fill-current" />
+                    <span>Try quick demo</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <PublishSteps title="Publish your agent in 3 steps" subtitle="From install to live on the marketplace." items={steps} />
+        </TabsContent>
+
+        {otherPaths.map((p) => (
+          <TabsContent key={p.id} value={p.id} className="space-y-8">
+            <section className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-base sm:text-lg font-semibold text-foreground">{p.title}</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">{p.subtitle}</p>
+                </div>
+                <RainbowButton
+                  type="button"
+                  size="sm"
+                  onClick={() => setDialog(p.id)}
+                  className="h-9 rounded-md px-3.5 text-xs font-medium gap-1.5 cursor-pointer self-start sm:self-auto"
+                >
+                  <span>{p.action}</span>
+                  <ArrowRight className="size-3.5 opacity-80" />
+                </RainbowButton>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <CodeCard className="lg:col-span-9" icon="/doc.svg" language={p.file} code={p.code} />
+                <div className="lg:col-span-3 flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
+                  {p.points.map((f) => (
+                    <div key={f.title} className="flex items-start gap-3">
+                      <f.icon className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                      <div className="leading-tight">
+                        <p className="text-xs font-medium text-foreground">{f.title}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{f.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <PublishSteps title={p.stepsTitle} subtitle={p.stepsSubtitle} items={p.steps} />
+          </TabsContent>
+        ))}
+      </Tabs>
 
       {/* Documentation & Developer credentials */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -889,6 +1024,8 @@ export default function CreatorPage() {
         </div>
       </div>
       <AgentPromptDialog open={promptOpen} onOpenChange={setPromptOpen} />
+      <RegisterOpenSourceDialog open={dialog === "selfhosted"} onOpenChange={(o) => setDialog(o ? "selfhosted" : null)} />
+      <RegisterSkillDialog open={dialog === "skill"} onOpenChange={(o) => setDialog(o ? "skill" : null)} />
     </div>
   );
 }

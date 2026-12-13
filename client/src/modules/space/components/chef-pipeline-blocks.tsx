@@ -32,7 +32,7 @@ export function PipelinePicker({ steps, onConfirm }: { steps: PipePickStep[]; on
   const [picked, setPicked] = useState<(string | null)[]>(() => {
     const used = new Set<string>();
     return steps.map((s) => {
-      const a = s.agents.find((x) => !used.has(x.slug)) ?? s.agents[0];
+      const a = s.agents.find((x) => !used.has(x.slug));
       if (a) used.add(a.slug);
       return a?.slug ?? null;
     });
@@ -49,7 +49,7 @@ export function PipelinePicker({ steps, onConfirm }: { steps: PipePickStep[]; on
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: "easeOut" }}
-      className="flex w-full min-w-0 max-w-full flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-100 p-3 dark:border-neutral-800 dark:bg-neutral-900"
+      className="flex w-full min-w-0 max-w-full flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900"
     >
       <div className="flex items-center gap-2 text-xs font-medium text-foreground">
         <Workflow className="size-3.5 text-neutral-700 dark:text-neutral-300" /> Pick one agent per step
@@ -73,7 +73,8 @@ export function PipelinePicker({ steps, onConfirm }: { steps: PipePickStep[]; on
                     role="radio"
                     aria-checked={on}
                     disabled={locked && !on}
-                    onClick={() => !locked && setPicked((p) => p.map((x, k) => (k === i ? a.slug : x)))}
+                    // one agent, one step: picking it here takes it out of any other step
+                    onClick={() => !locked && setPicked((p) => p.map((x, k) => (k === i ? a.slug : x === a.slug ? null : x)))}
                     className={`flex w-[230px] shrink-0 snap-start flex-col gap-2 rounded-lg border bg-white p-2.5 text-left transition-all dark:bg-neutral-950 ${
                       on ? "border-neutral-900 ring-1 ring-neutral-900/15 dark:border-white dark:ring-white/20" : "border-neutral-200 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600"
                     } ${locked && !on ? "opacity-40" : ""}`}
@@ -91,7 +92,6 @@ export function PipelinePicker({ steps, onConfirm }: { steps: PipePickStep[]; on
                       <Star className="size-3 fill-amber-400 text-amber-400" strokeWidth={1.5} />
                       {a.ratingAvg.toFixed(1)} <span className="text-muted-foreground">({a.ratingCount})</span>
                     </span>
-                    {a.fit && <span className="line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">{a.fit}</span>}
                   </button>
                 );
               })}

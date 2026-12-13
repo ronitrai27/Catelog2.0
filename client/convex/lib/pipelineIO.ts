@@ -34,6 +34,10 @@ export type FlatField = {
   description?: string;
   /** True when the path crosses an array: the value is one item of a list. */
   inArray: boolean;
+  /** For a list: what its items are ("object", "string"…). */
+  itemType?: FlatField["type"];
+  /** Which earlier step produced it (0 = first). Set by the caller; on a tie the later step wins. */
+  step?: number;
 };
 
 type Json = Record<string, unknown>;
@@ -52,7 +56,9 @@ function typeOf(s: Json): FlatField["type"] {
   return "unknown";
 }
 
-const TEXTY_OUT = /(report|answer|plan|battlecard|body|verdict|summary|response|content|markdown|analysis|positioning|comparison|sentiment|text|article|draft|output|result|message|email)$/i;
+const TEXTY_OUT = /(report|answer|plan|battlecard|body|verdict|summary|response|content|markdown|analysis|positioning|comparison|sentiment|text|article|draft|output|result|message)$/i;
+/** A field named like this holds a written email (the message), not an address. */
+const WRITTEN_EMAIL = /(draft|body|written|cold|outreach|follow_?up|reply)_?e?mail|e?mail_?(draft|body|text|copy|content|message)/;
 
 /** Decides what a field means. A creator-set `x-catelog-type` always wins; the rest is inferred from name and hints. */
 export function inferSem(key: string, s: Json, side: "in" | "out"): SemType {
@@ -71,7 +77,9 @@ export function inferSem(key: string, s: Json, side: "in" | "out"): SemType {
   if (/(file|resume|cv)_?name$|filename$/.test(k)) return "file_name";
   if (/domain/.test(k)) return "domain";
   if (/(^|_)(url|uri|link|website|site)(_|$)|url$/.test(k)) return "url";
-  if (/email/.test(k) && !TEXTY_OUT.test(k)) return "email";
+  if (/email/.test(k) && !/(status|verified|type|count|subject)/.test(k)) {
+    return WRITTEN_EMAIL.test(k) || (side === "out" && /\b(body|draft|written|message)\b/.test(d)) ? "markdown" : "email";
+  }
   if (/company|organi[sz]ation|brand/.test(k)) return "company_name";
   if (/(lead|person|contact|candidate|author)_?name$|^name$/.test(k)) return "person_name";
   if (side === "out" && TEXTY_OUT.test(k)) return "markdown";
@@ -113,6 +121,7 @@ export function flattenSchema(schema: string | unknown, side: "in" | "out"): Fla
         enumValues: Array.isArray(raw.enum) ? (raw.enum as unknown[]).map(String) : undefined,
         description: typeof raw.description === "string" ? raw.description : undefined,
         inArray,
+        itemType: t === "array" && isObj(raw.items) ? typeOf(raw.items) : undefined,
       });
       if (depth >= MAX_DEPTH) continue;
       if (t === "object") walk(raw, path, depth + 1, required, inArray);
@@ -175,13 +184,78 @@ export function semScore(from: FlatField, to: FlatField): { score: number; trans
     return null;
   }
   if (b === "markdown" && (a === "text" || a === "url")) return { score: 0.5, transform: "none" };
-  if (b === "company_name" && a === "text") return { score: 0.45, transform: "none" };
   return null;
 }
 
 function nameBonus(from: FlatField, to: FlatField): number {
   const n = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
   return n(from.key) === n(to.key) ? 0.1 : 0;
+}
+
+const nameOf = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
+const sameName = (a: FlatField, b: FlatField) => nameOf(a.key) === nameOf(b.key);
+const snake = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+
+/** Inputs that ask for a piece of work as their text: a report or an earlier answer belongs in these. */
+const TAKES_DOCUMENT = /(^|_)(topic|prompt|query|question|text|content|report|document|doc|draft|article|body|notes|input|context|brief|message|summary|material)(_|$)/;
+
+/** Links that have to be of one kind: a repository URL or an image URL is not just any URL. */
+const KINDS = [/(^|_)(repo|repository|github|gitlab|git)(_|$)/, /(^|_)(image|img|photo|logo|avatar)(_|$)/, /(^|_)(video|youtube)(_|$)/, /(^|_)audio(_|$)/, /(^|_)linkedin(_|$)/, /(^|_)(twitter|tweet)(_|$)/, /(^|_)(webhook|callback)(_|$)/];
+/** "your_website", "my_repo": the user's own, which no earlier step knows. */
+const OWN = /(^|_)(your|my|our|own)(_|$)/;
+
+const isAddress = (sem: SemType) => sem === "url" || sem === "domain" || sem === "email";
+const wrongKind = (from: FlatField, to: FlatField) => isAddress(to.sem) && KINDS.some((k) => k.test(snake(to.key)) && !k.test(snake(from.key)));
+
+/**
+ * The types fit; is it also safe to connect without asking anyone? Field names differ from agent to agent, so the
+ * rules only accept what cannot be a wrong guess. Everything else is left to the model, or to the user.
+ */
+function safeMatch(from: FlatField, to: FlatField): boolean {
+  if (sameName(from, to)) return true;
+  // free text ("offer", "icp", "your role") says nothing about what it wants: only a whole document goes in, and only
+  // into an input that asks for one. Never an address, a link, a name, a short string or one item of a list
+  if (to.sem === "text" || to.sem === "markdown") return from.sem === "markdown" && !from.inArray && TAKES_DOCUMENT.test(snake(to.key));
+  if (wrongKind(from, to) || (isAddress(to.sem) && OWN.test(snake(to.key)))) return false;
+  return true; // url, domain, email, company, person: the specific meaning already matched
+}
+
+const childrenOf = (fields: FlatField[], parent: FlatField) => {
+  const prefix = `${parent.path}${parent.type === "array" ? "[]" : ""}.`;
+  return fields.filter((f) => f.path.startsWith(prefix) && !f.path.slice(prefix.length).includes("."));
+};
+
+/** A whole list (or object) fits an input when it holds what the input expects. */
+function shapeFits(from: FlatField, upstream: FlatField[], to: FlatField, targetIn: FlatField[]): boolean {
+  if (from.sem !== "json" || from.inArray || from.type !== to.type) return false;
+  if (from.itemType && to.itemType && from.itemType !== "unknown" && to.itemType !== "unknown" && from.itemType !== to.itemType) return false;
+  const wanted = childrenOf(targetIn, to);
+  if (wanted.length === 0) return true;
+  const given = new Set(childrenOf(upstream, from).map((f) => nameOf(f.key)));
+  if (given.size === 0) return wanted.every((f) => !f.required);
+  return wanted.every((f) => !f.required || given.has(nameOf(f.key))) && wanted.some((f) => given.has(nameOf(f.key)));
+}
+
+/**
+ * Checks a link that was suggested from outside the rules (the matching model): the two fields may be named anything,
+ * but the value must be possible for that input. Returns the mapping, or null to leave the input to the user.
+ */
+export function checkedLink(source: FlatField, upstream: FlatField[], input: FlatField, targetIn: FlatField[]): Mapping | null {
+  const link = (transform: Transform): Mapping => ({ input: input.path, source: source.path, transform, score: 0.7, kind: "coerce" });
+  if (input.sem === "choice" || input.sem === "boolean" || input.sem === "file_base64" || input.sem === "file_name") return null;
+  if (source.sem === "boolean" || source.sem === "file_base64" || source.sem === "file_name") return null;
+  if (input.sem === "json") return shapeFits(source, upstream, input, targetIn) ? link("none") : null;
+  const one: Transform = source.inArray ? "first_item" : "none";
+  if (input.type === "number") return source.type === "number" ? link(one) : null;
+  if (source.sem === "json") return input.type === "string" && !source.inArray ? link("to_json") : null;
+  if (source.sem === "number") return link("to_string");
+  if (wrongKind(source, input)) return null;
+  if (input.sem === "email") return source.sem === "email" ? link(one) : null;
+  if (input.sem === "url") return source.sem === "url" ? link(one) : source.sem === "domain" ? link("domain_to_url") : null;
+  if (input.sem === "domain") return source.sem === "domain" ? link(one) : source.sem === "url" ? link("url_to_domain") : null;
+  // an address or a person is never "some text" for a field that asks for something else
+  if ((source.sem === "email" || source.sem === "person_name") && input.sem !== source.sem && !sameName(source, input)) return null;
+  return link(one);
 }
 
 /**
@@ -200,8 +274,13 @@ export function compat(upstream: FlatField[], targetIn: FlatField[]): Compat {
   const candidates = inputs.map((input) => {
     const list: Array<Mapping & { out: FlatField }> = [];
     for (const out of upstream) {
+      // a list or object is only copied whole, into the input of the same name (leads -> leads)
+      if (input.sem === "json") {
+        if (sameName(out, input) && shapeFits(out, upstream, input, targetIn)) list.push({ input: input.path, source: out.path, transform: "none", score: 1, kind: "direct", out });
+        continue;
+      }
       const m = semScore(out, input);
-      if (!m) continue;
+      if (!m || !safeMatch(out, input)) continue;
       let score = m.score + nameBonus(out, input);
       let transform = m.transform;
       let kind: Mapping["kind"] = transform === "none" ? "direct" : "coerce";
@@ -214,7 +293,8 @@ export function compat(upstream: FlatField[], targetIn: FlatField[]): Compat {
       if (score < MIN_SCORE) continue;
       list.push({ input: input.path, source: out.path, transform, score: Math.min(1, score), kind, out });
     }
-    list.sort((x, y) => y.score - x.score);
+    // on a tie the later step wins: it holds the newest version of the same thing (verified report, enriched leads)
+    list.sort((x, y) => y.score - x.score || (y.out.step ?? 0) - (x.out.step ?? 0));
     return { input, list };
   });
   candidates.sort((x, y) => (y.list[0]?.score ?? 0) - (x.list[0]?.score ?? 0));
@@ -225,7 +305,7 @@ export function compat(upstream: FlatField[], targetIn: FlatField[]): Compat {
       .filter((c) => input.required || !used.has(c.source as string))
       .map((c) => ({ c, adj: c.score - (used.has(c.source as string) ? 0.45 : 0) }))
       .filter((x) => x.adj >= MIN_SCORE)
-      .sort((x, y) => y.adj - x.adj)[0];
+      .sort((x, y) => y.adj - x.adj || (y.c.out.step ?? 0) - (x.c.out.step ?? 0))[0];
     if (pick) {
       const { out: _out, ...m } = pick.c;
       mappings.push(m);
@@ -266,6 +346,7 @@ export function acceptedTypes(inputs: FlatField[]): SemType[] {
  * given upstream: the inverse of `semScore`.
  */
 export function feedsTypes(sem: SemType): SemType[] {
+  if (sem === "json") return ["json"]; // lists feed lists (compat checks the names and items)
   const all: SemType[] = ["url", "domain", "email", "markdown", "text", "company_name", "person_name", "file_base64"];
   return all.filter((to) => semScore({ sem } as FlatField, { sem: to } as FlatField) !== null);
 }

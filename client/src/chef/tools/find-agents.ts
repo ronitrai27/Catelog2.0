@@ -214,6 +214,9 @@ const fail = (text: string): FindAgentsResult => ({ ok: false, text, agents: [],
 /** Requests that fell back to Convex because the main search database was down. */
 const degraded = new WeakSet<ChefRequest>();
 
+/** True once a search of this request had to skip the main search database. */
+export const searchWasDegraded = (req: ChefRequest) => degraded.has(req);
+
 /** The model must tell the user why this took longer, so nobody blames the app. */
 const DEGRADED_NOTE =
   "NOTE for the user: the main search database was unreachable, so the answer came from a simpler name match and took a few extra seconds. " +

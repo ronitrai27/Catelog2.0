@@ -46,7 +46,8 @@ test("auto-connect: leads output feeds outreach, user still owes industry and le
   assert.equal(a.connected, false);
   assert.equal(b.connected, true);
   assert.ok(b.fields.find((f) => f.key === "company_name")?.from?.kind === "step");
-  assert.deepEqual(b.missing, ["lead_name"]);
+  // the lead report never becomes "product_role": only the user knows that
+  assert.deepEqual(b.missing, ["lead_name", "product_role"]);
   assert.equal(r.pipeline.ready, false);
 });
 
@@ -144,7 +145,7 @@ test("setInputs: stores strings, returns typed values and what is still missing"
   assert.deepEqual(r.step.missing, []);
   assert.equal(JSON.parse(rows.get(p.id)!.steps[0].manualJson).count, "50");
   assert.equal(r.pipeline.ready, false);
-  const r2 = ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s2", values: { lead_name: "Priya" } }));
+  const r2 = ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s2", values: { lead_name: "Priya", product_role: "Founder" } }));
   assert.deepEqual(r2.step.missing, []);
   assert.equal(r2.pipeline.ready, true);
 });
@@ -203,7 +204,7 @@ test("runPayload: refuses until ready, then sends typed values with defaults", a
   assert.equal((early as { code: string }).code, "NOT_READY");
   assert.match((early as { message: string }).message, /LeadScout needs industry/);
   ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s1", values: { industry: "SaaS", count: 50 } }));
-  ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s2", values: { lead_name: "Ana" } }));
+  ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s2", values: { lead_name: "Ana", product_role: "Founder" } }));
   const r = ok(await runPayloadCore(db, "u1", p.id));
   assert.deepEqual(r.steps.map((s) => s.slug), ["leads", "outreach"]);
   assert.deepEqual(JSON.parse(r.steps[0].manualJson), { industry: "SaaS", count: 50 });

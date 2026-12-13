@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
-import { findAgents, type AgentCard, type FindAgentsResult } from "../find-agents";
+import { findAgents, searchWasDegraded, type AgentCard, type FindAgentsResult } from "../find-agents";
 import { isTransientResult, asTransient } from "../transient";
-import { PLAN, fail, isFail, readPipeline, request, type PickAgent, type PickStep, type PipeResult } from "./shared";
+import { PLAN, fail, isFail, readPipeline, request, warn, type PickAgent, type PickStep, type PipeResult } from "./shared";
 
 export const PipelineFindArgs = z.object({
   plan: z.string().max(240).default("").describe(PLAN("the stages you are searching for").description),
@@ -31,9 +31,9 @@ const fitLine = (f: Fit | undefined, stepNo: number) => {
 };
 
 /**
- * pipeline_find_agents: one marketplace search per stage (hosted agents only), then each stage after the first is
- * ranked by how well it connects to the best pick of the stage before it (`pipeline.fit`, i.e. `compat()`).
- * The user sees one picker with a section per stage. Never throws.
+ * pipeline_find_agents: one marketplace search per stage (hosted agents only). Each stage keeps the search's order (who
+ * does the job best), and never offers the agent already taken for an earlier stage. `pipeline.fit` drops agents that
+ * can't run in a pipeline and says what each gets from the stages before. One picker, a section per stage. Never throws.
  */
 export async function pipelineFindAgents(rawArgs: unknown): Promise<PipeResult> {
   const req = request("pipeline_find_agents");
@@ -49,9 +49,12 @@ export async function pipelineFindAgents(rawArgs: unknown): Promise<PipeResult> 
   let base: string[] = [];
   if (req.pipelineId) base = ((await readPipeline(req, req.pipelineId).catch(() => null))?.steps ?? []).map((s) => s.slug);
 
+  req.notify?.("notice", { level: "loading", id: "pipeline-find", title: "Finding agents for each step…" });
   const found: FindAgentsResult[] = await Promise.all(
     stages.map((s) => findAgents({ query: s.query, mode: "task", hosting: "marketplace", limit: PER_STEP + 2 })),
-  );
+  ).finally(() => req.notify?.("notice", { level: "done", id: "pipeline-find", title: "" }));
+  const degraded = searchWasDegraded(req);
+  if (degraded) warn("pipeline-degraded", "Smart search is unavailable", "Using a simpler match, so results may be less accurate.");
   if (found.every((f) => !f.ok)) {
     const r = fail(`The searches failed: ${found[0].text}`);
     return found.some((f) => isTransientResult(f)) ? asTransient(r) : r;
@@ -59,20 +62,20 @@ export async function pipelineFindAgents(rawArgs: unknown): Promise<PipeResult> 
 
   const sections: PickStep[] = [];
   const lines: string[] = [];
-  const chain = [...base];
+  const chain = [...base]; // agents already placed: in the pipeline, or the best pick of an earlier stage
   for (const [i, stage] of stages.entries()) {
     const no = base.length + i + 1;
     const res = found[i];
     let agents: AgentCard[] = res.ok ? res.agents.filter((a) => a.hosting !== "self_hosted") : [];
     let fits = new Map<string, Fit>();
+    const onlyTaken = agents.length > 0 && agents.every((a) => chain.includes(a.slug));
+    agents = agents.filter((a) => !chain.includes(a.slug));
     if (agents.length) {
       try {
         const f = (await req.convex.query(api.pipeline.fit, { slugs: agents.map((a) => a.slug), upstreamSlugs: chain })) as Fit[];
         fits = new Map(f.map((x) => [x.slug, x]));
         // can't run inside a pipeline (self-hosted, paused): never offered
         agents = agents.filter((a) => fits.get(a.slug)?.usable);
-        // after the first stage, the agents that take more from the step before come first (search order breaks ties)
-        if (chain.length) agents = agents.map((a, k) => ({ a, k })).sort((x, y) => (fits.get(y.a.slug)?.score ?? 0) - (fits.get(x.a.slug)?.score ?? 0) || x.k - y.k).map((x) => x.a);
       } catch (e) {
         console.error("[chef:pipeline_find_agents] fit failed:", e instanceof Error ? e.message : e);
       }
@@ -89,7 +92,8 @@ export async function pipelineFindAgents(rawArgs: unknown): Promise<PipeResult> 
     }));
     sections.push({ role: stage.role, agents: picks });
     if (picks.length === 0) {
-      lines.push(`Step ${no}, ${stage.role}: no hosted agent found${res.ok ? "" : " (the search failed)"}. Tell the user this step has none; suggest dropping it or the closest agent from another step. Never invent one.`);
+      warn(`pipeline-empty-${no}`, `No agent for step ${no}`, stage.role);
+      lines.push(`Step ${no}, ${stage.role}: no ${onlyTaken ? "other " : ""}hosted agent found${res.ok ? "" : " (the search failed)"}${onlyTaken ? " (the only match is already used in an earlier step)" : ""}. Tell the user this step has none; suggest dropping it or describing it differently. Never invent one.`);
       continue;
     }
     lines.push(
@@ -104,7 +108,8 @@ export async function pipelineFindAgents(rawArgs: unknown): Promise<PipeResult> 
     text:
       `Pipeline search, best fit first in each step:\n${lines.join("\n")}\n\n` +
       "The user sees a picker with one section per step and confirms one agent per step. Do not list the agents again: in 2-3 short lines say which look strongest and why, then ask them to pick. " +
-      'Build only after their pick arrives (a message starting "Selected for the pipeline:").',
+      'Build only after their pick arrives (a message starting "Selected for the pipeline:").' +
+      (degraded ? " The main search database was unreachable, so these come from a simpler match: say so in one short sentence." : ""),
     pick: sections,
   };
 }

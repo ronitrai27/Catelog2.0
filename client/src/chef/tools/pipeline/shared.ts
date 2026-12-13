@@ -40,6 +40,11 @@ export function request(tool: string): ChefRequest | PipeResult {
 }
 export const isFail = (x: unknown): x is PipeResult => !!x && typeof x === "object" && "ok" in x && "text" in x;
 
+/** A warning toast in the user's browser. It never blocks: the tool carries on. The same id replaces itself. */
+export function warn(id: string, title: string, description?: string) {
+  chefRequest.getStore()?.notify?.("notice", { level: "warning", id, title, description });
+}
+
 /** No pipeline yet in this chat. */
 export const NO_PIPELINE = fail("There is no pipeline in this chat yet. Build one first: pipeline_find_agents, then pipeline_edit with the picked agents.");
 
@@ -55,6 +60,7 @@ export function thrown(tool: string, e: unknown): PipeResult {
     return fail(`${tool} failed: ${msg}. Tell the user in one short sentence.`);
   }
   console.error(`[chef:${tool}] failed:`, e instanceof Error ? e.message : e);
+  warn("pipeline-error", "The pipeline couldn't be updated", "A temporary error. Nothing was changed.");
   return asTransient(fail(`${tool} failed because of a temporary error. Nothing was changed. Tell the user briefly and offer to try again.`));
 }
 

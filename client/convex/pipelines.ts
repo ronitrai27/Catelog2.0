@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { card, minMicrosOf } from "./pipeline";
 import { latestPlan } from "./runs";
 import { microsToCredits, runQuote } from "../src/lib/agent-display";
-import { applyOpsCore, runPayloadCore, setInputsCore, summaryCore, type AgentLite, type PipelineDb, type PipelineReader } from "./lib/pipelineOps";
+import { applyOpsCore, linkPlanCore, runPayloadCore, setInputsCore, setLinksCore, summaryCore, type AgentLite, type PipelineDb, type PipelineReader } from "./lib/pipelineOps";
 
 /** Saved pipelines: the definition the builder edits. Runs copy it, so editing never changes a run. */
 
@@ -107,7 +107,7 @@ async function reader(ctx: QueryCtx): Promise<PipelineReader> {
           const micros = runQuote(await latestPlan(ctx, a._id)).holdMicros;
           holdCredits = micros ? microsToCredits(micros) : null;
         }
-        out.set(slug, { id: a._id as string, slug: a.slug, name: a.name, status: a.status, selfHosted: !!a.selfHosted, inputSchemaJson: a.inputSchemaJson, outputSchemaJson: a.outputSchemaJson, holdCredits });
+        out.set(slug, { id: a._id as string, slug: a.slug, name: a.name, status: a.status, selfHosted: !!a.selfHosted, description: a.description, inputSchemaJson: a.inputSchemaJson, outputSchemaJson: a.outputSchemaJson, holdCredits });
       }
       return out;
     },
@@ -149,6 +149,18 @@ export const applyOps = mutation({
 export const setInputs = mutation({
   args: { pipelineId: v.id("pipelines"), stepId: v.string(), values: v.record(v.string(), v.union(v.string(), v.number(), v.boolean())) },
   handler: async (ctx, args) => setInputsCore(await writer(ctx), await me(ctx), args),
+});
+
+/** What the rules could not connect, for the matching model (public agent facts only). */
+export const linkPlan = query({
+  args: { pipelineId: v.id("pipelines") },
+  handler: async (ctx, { pipelineId }) => linkPlanCore(await reader(ctx), await me(ctx), pipelineId),
+});
+
+/** Saves the model's suggested links after checking each against the agents' schemas. */
+export const setLinks = mutation({
+  args: { pipelineId: v.id("pipelines"), links: v.array(v.object({ stepId: v.string(), input: v.string(), source: v.string() })) },
+  handler: async (ctx, args) => setLinksCore(await writer(ctx), await me(ctx), args),
 });
 
 /** The pipeline as the chat agent reads it: per-step inputs, what is missing, the maximum cost, and a short text. */

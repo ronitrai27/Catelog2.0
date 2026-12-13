@@ -55,8 +55,9 @@ test("url -> url is direct and optional fields do not duplicate a used source", 
 
 test("required field with no possible source -> needs_input", () => {
   const c = compat(out(competitor), inn(leadEmail));
-  assert.equal(c.tier, "needs_input");
-  assert.deepEqual(c.unfilled, ["lead_name"]);
+  // a battlecard is not the user's "product role": that stays theirs to fill
+  assert.deepEqual(c.unfilled, ["lead_name", "product_role"]);
+  assert.equal(c.mappings.length, 0);
 });
 
 test("domain -> url is a coercion", () => {

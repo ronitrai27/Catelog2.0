@@ -15,14 +15,18 @@ export function useRecentRuns() {
   return useQuery(api.runs.myRecent);
 }
 
-/** Runs still going, and the latest finished ones, for the sidebar. */
+const SIDEBAR_RUNS = 3;
+const SIDEBAR_WINDOW_MS = 24 * 3600_000;
+
+/** The sidebar's last three runs of the past 24 hours: running ones first, then the newest finished. */
 export function useSidebarRuns() {
-  const runs = useRecentRuns() ?? [];
+  // the query limits to 24 h too, but its result can stay cached after a run has aged out
+  const since = Date.now() - SIDEBAR_WINDOW_MS;
+  const runs = (useRecentRuns() ?? []).filter((r) => r.createdAt >= since);
+  const active = runs.filter((r) => ACTIVE_STATUSES.includes(r.status)).slice(0, SIDEBAR_RUNS);
   return {
-    active: runs.filter((r) => ACTIVE_STATUSES.includes(r.status)),
-    finished: runs
-      .filter((r) => !ACTIVE_STATUSES.includes(r.status))
-      .slice(0, 4),
+    active,
+    finished: runs.filter((r) => !ACTIVE_STATUSES.includes(r.status)).slice(0, SIDEBAR_RUNS - active.length),
   };
 }
 
@@ -93,7 +97,7 @@ export function ActiveRunsList({ runs }: { runs: RecentRun[] }) {
   );
 }
 
-/** Latest finished runs (top 4): green = succeeded, red = failed or aborted. Opened by the chevron. */
+/** Latest runs (3 at most, last 24 h): green = succeeded, red = failed or aborted. Opened by the chevron. */
 export function RecentRunsList({
   runs,
   active,
@@ -104,7 +108,7 @@ export function RecentRunsList({
   return (
     <div className="mt-1 flex flex-col gap-0.5 border-l border-dashed border-neutral-600 pl-2 ml-5 group-data-[collapsible=icon]:hidden dark:border-neutral-700">
       {runs.length === 0 && active.length === 0 && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">No runs yet</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground">No runs in the last 24 hours</p>
       )}
       {runs.map((run) => (
         <button

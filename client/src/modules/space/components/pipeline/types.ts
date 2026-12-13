@@ -34,8 +34,8 @@ export type Step = {
 
 /** Output fields of every step before `index`, each path prefixed with its step id. */
 export function upstreamFields(steps: Step[], index: number): Array<FlatField & { stepId: string; stepName: string }> {
-  return steps.slice(0, index).flatMap((s) =>
-    s.outputs.map((f) => ({ ...f, path: `${s.id}.${f.path}`, stepId: s.id, stepName: s.agent.name })),
+  return steps.slice(0, index).flatMap((s, step) =>
+    s.outputs.map((f) => ({ ...f, path: `${s.id}.${f.path}`, step, stepId: s.id, stepName: s.agent.name })),
   );
 }
 

@@ -10,7 +10,7 @@
  *    valid mapping gets the best match from `compat()`.
  *  - What the user typed is stored as form strings (the builder's format) and is typed at run time.
  */
-import { coerceManual, compat, editableInputs, flattenSchema, missingInputs, type FlatField, type Mapping } from "./pipelineIO";
+import { checkedLink, coerceManual, compat, editableInputs, flattenSchema, missingInputs, type FlatField, type Mapping } from "./pipelineIO";
 
 export const MAX_STEPS = 10;
 const MAX_STEP_JSON = 20_000;
@@ -29,6 +29,7 @@ export type AgentLite = {
   name: string;
   status: string;
   selfHosted?: boolean;
+  description?: string;
   inputSchemaJson: string;
   outputSchemaJson: string;
   /** Maximum cost of one run in credits, only when the reader was asked to price. */
@@ -83,26 +84,33 @@ const outputsOf = (a?: AgentLite) => (a ? flattenSchema(a.outputSchemaJson, "out
 
 // ─── Wiring ─────────────────────────────────────────────────────────
 
+type Upstream = FlatField & { slug: string; agentName: string };
+
+/** Everything the steps before `index` produce, as `<stepId>.<field>`. Never the step's own agent: no self-wiring. */
+function upstreamOf(steps: WStep[], agents: Map<string, AgentLite>, index: number): Upstream[] {
+  const self = steps[index]?.slug;
+  return steps.slice(0, index).flatMap((s, step) => {
+    const a = agents.get(s.slug);
+    if (s.slug === self) return [];
+    return outputsOf(a).map((f) => ({ ...f, path: `${s.stepId}.${f.path}`, step, slug: s.slug, agentName: a?.name ?? s.slug }));
+  });
+}
+
 /** Keeps mappings that still point at an earlier step's real output, and fills every other input from `compat()`. */
 export function rewire(steps: WStep[], agents: Map<string, AgentLite>): void {
-  const upstream: FlatField[] = [];
-  const outPaths = new Map<string, Set<string>>();
-  for (const s of steps) {
+  for (const [index, s] of steps.entries()) {
     const agent = agents.get(s.slug);
+    const upstream = upstreamOf(steps, agents, index);
+    const paths = new Set(upstream.map((f) => f.path));
     const inputs = inputsOf(agent);
     const kept = s.mappings.filter((m) => {
       if (!inputs.some((f) => f.path === m.input)) return false;
-      if (m.source === null) return true;
-      const dot = m.source.indexOf(".");
-      return outPaths.get(m.source.slice(0, dot))?.has(m.source.slice(dot + 1)) ?? false;
+      return m.source === null || paths.has(m.source);
     });
     if (agent) {
       for (const m of compat(upstream, inputs).mappings) if (!kept.some((k) => k.input === m.input)) kept.push(m);
     }
     s.mappings = kept;
-    const outs = outputsOf(agent);
-    outPaths.set(s.stepId, new Set(outs.map((f) => f.path)));
-    for (const f of outs) upstream.push({ ...f, path: `${s.stepId}.${f.path}` });
   }
 }
 
@@ -371,6 +379,74 @@ export async function summaryCore(db: PipelineReader, userId: string, pipelineId
   const work = toWork(p);
   const agents = await db.agentsBySlug(slugsOf(work), { price: true });
   return { ok: true as const, pipeline: describe(p.id, work, agents) };
+}
+
+// ─── Matching what the rules could not ──────────────────────────────
+
+export type LinkField = { name: string; type: string; about?: string; items?: string[] };
+/** One step's unfilled inputs and everything the steps before it produce: what the matching model is asked about. */
+export type LinkRequest = {
+  stepId: string;
+  agent: string;
+  about: string;
+  inputs: LinkField[];
+  sources: (LinkField & { from: string })[];
+};
+export type Link = { stepId: string; input: string; source: string };
+
+const clip = (s: string | undefined, n: number) => (s ? s.slice(0, n) : undefined);
+
+function linkField(f: FlatField, all: FlatField[]): LinkField {
+  const prefix = `${f.path}${f.type === "array" ? "[]" : ""}.`;
+  const items = f.sem === "json" ? all.filter((x) => x.path.startsWith(prefix)).map((x) => x.path.slice(prefix.length)).slice(0, 15) : [];
+  const type = f.type === "array" ? `list of ${f.itemType ?? "unknown"}` : f.sem === "text" ? f.type : f.sem;
+  return { name: f.path, type, ...(f.description ? { about: clip(f.description, 160) } : {}), ...(items.length ? { items } : {}) };
+}
+
+/** Required inputs (after step 1) that nothing fills and the user has not typed. */
+const openInputs = (s: WStep, inputs: FlatField[]) =>
+  editableInputs(inputs).filter((f) => f.required && !f.hasDefault && !s.mappings.some((m) => m.input === f.path) && !(s.manual[f.path] ?? "").trim());
+
+export async function linkPlanCore(db: PipelineReader, userId: string, pipelineId: string) {
+  const p = await load(db, userId, pipelineId);
+  if ("ok" in p) return p;
+  const work = toWork(p);
+  const agents = await db.agentsBySlug(slugsOf(work));
+  const requests: LinkRequest[] = work.steps.flatMap((s, i) => {
+    const agent = agents.get(s.slug);
+    if (!agent || i === 0) return [];
+    const inputs = inputsOf(agent);
+    const open = openInputs(s, inputs);
+    const upstream = upstreamOf(work.steps, agents, i);
+    const sources = upstream.filter((f) => f.sem !== "boolean").map((f) => ({ ...linkField(f, upstream), from: f.agentName }));
+    if (!open.length || !sources.length) return [];
+    return [{ stepId: s.stepId, agent: agent.name, about: clip(agent.description, 400) ?? "", inputs: open.map((f) => linkField(f, inputs)), sources: sources.slice(0, 60) }];
+  });
+  return { ok: true as const, requests };
+}
+
+/** Saves suggested links, each one checked again against the two schemas. Anything impossible is simply left out. */
+export async function setLinksCore(db: PipelineDb, userId: string, args: { pipelineId: string; links: Link[] }) {
+  const p = await load(db, userId, args.pipelineId);
+  if ("ok" in p) return p;
+  const work = toWork(p);
+  const agents = await db.agentsBySlug(slugsOf(work));
+  let applied = 0;
+  for (const l of args.links.slice(0, 40)) {
+    const i = work.steps.findIndex((s) => s.stepId === l.stepId);
+    if (i <= 0) continue;
+    const s = work.steps[i];
+    const inputs = inputsOf(agents.get(s.slug));
+    const input = openInputs(s, inputs).find((f) => f.path === l.input);
+    const upstream = upstreamOf(work.steps, agents, i);
+    const source = upstream.find((f) => f.path === l.source);
+    const mapping = input && source ? checkedLink(source, upstream, input, inputs) : null;
+    if (!mapping) continue;
+    s.mappings.push(mapping);
+    applied++;
+  }
+  if (applied) await db.patchPipeline(p.id, { name: work.name, steps: toStored(work) });
+  return { ok: true as const, applied, pipeline: describe(p.id, work, agents) };
 }
 
 export type RunStep = { stepId: string; slug: string; mappingsJson: string; manualJson: string };

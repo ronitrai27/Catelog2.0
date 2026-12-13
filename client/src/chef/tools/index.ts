@@ -102,7 +102,8 @@ export const TOOL_POLICY: Record<string, { timeoutMs: number; retries: number }>
   load_skill: { timeoutMs: CFG.toolTimeoutMs, retries: 0 }, // a file read: nothing temporary to retry
   pipeline_find_agents: DEFAULT_POLICY, // one search per stage, in parallel, plus one fit query per stage
   // NOT retried: an "add" retried after a timeout that had in fact been saved would add the step twice
-  pipeline_edit: { timeoutMs: CFG.toolTimeoutMs, retries: 0 },
+  // Longer: after saving it may ask a model to connect what the rules could not (two models, 8s at worst)
+  pipeline_edit: { timeoutMs: CFG.toolTimeoutMs + 10_000, retries: 0 },
   pipeline_set_inputs: DEFAULT_POLICY, // setting the same values again is harmless
   pipeline_run: DEFAULT_POLICY, // reads only: starts nothing
   pipeline_stop: DEFAULT_POLICY, // cancelling twice is harmless

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { api } from "../../../../convex/_generated/api";
-import { ACTIVE_RUN, NO_PIPELINE, PLAN, fail, isFail, pid, readPipeline, request, thrown, type PipeResult } from "./shared";
+import { ACTIVE_RUN, NO_PIPELINE, PLAN, fail, isFail, pid, readPipeline, request, thrown, warn, type PipeResult } from "./shared";
 
 export const PipelineRunArgs = z.object({ plan: z.string().max(240).default("").describe(PLAN("that you are putting the Run button up").description) });
 export const PipelineStopArgs = z.object({ plan: z.string().max(240).default("").describe(PLAN("that you are stopping the pipeline").description) });
@@ -29,6 +29,8 @@ export async function pipelineRun(rawArgs: unknown): Promise<PipeResult> {
       return { ok: true, text: "This pipeline is already running. Do not start another: say so, and offer pipeline_stop or to read the results when it ends.", card: { pipelineId } };
     }
     if (!view.ready) {
+      const needs = view.steps.filter((s) => s.missing.length).map((s) => `${s.name}: ${s.missing.join(", ")}`);
+      warn("pipeline-not-ready", "Not ready to run yet", needs.length ? `Fill in ${needs.join(" · ")}` : view.warnings[0]);
       return { ok: true, text: `Not ready to run yet.\n${view.text}\nAsk the user for the missing fields in ONE short question (they can also type them into the card).`, card: { pipelineId } };
     }
     const max = view.maxCredits !== null ? `up to ${credits(view.maxCredits)} credits` : "its price";

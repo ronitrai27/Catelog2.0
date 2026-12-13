@@ -19,7 +19,7 @@ import {
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@/components/ui/code-block";
-import { DotmSquare1 } from "@/components/ui/dotm-square-1";
+import { PixelStatus, type ChefPhase } from "./chef-pixel-status";
 import { selectionMessage } from "@/chef/tools/selection";
 import { AgentLogo } from "./agent-logo";
 import { ModelLogos } from "./agent-card";
@@ -30,17 +30,9 @@ import { ModeBadge } from "./chef-mode-badge";
 import { PipelineChip, PipelinePicker, type PipePickStep } from "./chef-pipeline-blocks";
 import type { Mode } from "@/chef/mode";
 
-/** Small light-grey dot matrix, used instead of a spinner while the chef works. */
-export function ThinkingMatrix() {
-  return (
-    <DotmSquare1
-      size={14}
-      dotSize={2}
-      speed={1.8}
-      color="#c4c4c4"
-      opacityPeak={0.75}
-    />
-  );
+/** Small purple pixel grid, used instead of a spinner while the chef works. */
+export function ThinkingMatrix({ phase = "thinking" }: { phase?: ChefPhase }) {
+  return <PixelStatus phase={phase} />;
 }
 
 export type PickAgent = {
@@ -454,7 +446,7 @@ function ToolItem({ b }: { b: ToolB }) {
   const line = (
     <TraceLine status={b.status === "running" ? "running" : b.status === "queued" ? "pending" : failed ? "error" : b.status === "stopped" ? "pending" : undefined}>
       <TraceIcon>
-        {b.status === "running" ? <ThinkingMatrix /> : b.status === "queued" ? <Circle /> : failed || b.status === "stopped" ? <X /> : <Check />}
+        {b.status === "running" ? <ThinkingMatrix phase="building" /> : b.status === "queued" ? <Circle /> : failed || b.status === "stopped" ? <X /> : <Check />}
       </TraceIcon>
       <TraceTitle>{toolTitle(b)}</TraceTitle>
       {(time || retry) && <TraceDescription>{[retry, time].filter(Boolean).join(" · ")}</TraceDescription>}
@@ -532,7 +524,7 @@ function ToolRun({ tools, reasoning }: { tools: ToolB[]; reasoning: Extract<Bloc
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine status={live ? "running" : failed ? "error" : undefined}>
-            <TraceIcon>{live ? <ThinkingMatrix /> : <Wrench />}</TraceIcon>
+            <TraceIcon>{live ? <ThinkingMatrix phase="building" /> : <Wrench />}</TraceIcon>
             <TraceTitle>{summary(tools)}</TraceTitle>
             {!live && total > 0 && <TraceDescription>{secs(total)} total</TraceDescription>}
           </TraceLine>

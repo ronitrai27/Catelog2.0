@@ -13,6 +13,7 @@ import {
   Compass,
   Play,
   Rocket,
+  Workflow,
 } from "lucide-react";
 
 const INTERVAL_MS = 6000;
@@ -139,6 +140,64 @@ const PublishCard = () => (
   </div>
 );
 
+const PIPELINE_STEPS: { n: string; d: string; out: string; m: MascotConfig }[] = [
+  { n: "LeadHound", d: "Finds your leads", out: "50 leads", m: { shape: "star", face: "spark", color: "teal" } },
+  { n: "FirmoScope", d: "Adds company data", out: "50 enriched", m: { shape: "blob", face: "cool", color: "purple" } },
+  { n: "ColdCraft", d: "Writes each email", out: "50 emails", m: { shape: "cloud", face: "joy", color: "peach" } },
+];
+
+const PipelineCard = () => (
+  <div className={glass}>
+    <div className="flex items-center justify-between">
+      <p className="text-sm font-semibold">Outreach pipeline</p>
+      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600">
+        3 steps
+      </span>
+    </div>
+    <ol className="mt-3">
+      {PIPELINE_STEPS.map((s, i) => (
+        <li key={s.n}>
+          {/* the dashed link: each step feeds the next */}
+          {i > 0 && (
+            <motion.span
+              aria-hidden
+              initial={{ scaleY: 0 }}
+              animate={{ scaleY: 1 }}
+              transition={{ delay: 0.25 * i, duration: 0.25 }}
+              className="ml-7 block h-4 w-px origin-top border-l border-dashed border-indigo-400"
+            />
+          )}
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25 * i, duration: 0.35 }}
+            className="flex items-center justify-between rounded-xl border border-black/[0.05] bg-white px-3 py-2"
+          >
+            <div className="flex items-center gap-3">
+              <span className="size-8 shrink-0">
+                <Mascot {...s.m} className="size-full scale-[1.35]" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold">{s.n}</p>
+                <p className="text-[11px] text-neutral-500">{s.d}</p>
+              </div>
+            </div>
+            <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+              {s.out}
+            </span>
+          </motion.div>
+        </li>
+      ))}
+    </ol>
+    <div className="mt-4 flex items-center justify-between border-t border-black/[0.06] pt-3">
+      <p className="text-[11px] text-neutral-500">One click runs every step.</p>
+      <span className="flex items-center gap-1 rounded-md bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white">
+        <Play className="size-3 fill-current" /> Run
+      </span>
+    </div>
+  </div>
+);
+
 const SLIDES: Slide[] = [
   {
     id: "discover",
@@ -163,6 +222,14 @@ const SLIDES: Slide[] = [
     image:
       "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=2000&q=80",
     card: <PublishCard />,
+  },
+  {
+    id: "pipeline",
+    label: "Build Pipeline",
+    icon: Workflow,
+    image:
+      "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=2000&q=80",
+    card: <PipelineCard />,
   },
 ];
 
@@ -235,7 +302,7 @@ export default function Section1() {
           </div>
 
           {/* Tabs (sit inside the bottom-left notch on desktop) */}
-          <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-1 max-md:rounded-2xl max-md:bg-white/85 max-md:p-2 max-md:backdrop-blur md:bottom-[2%] md:left-[2.2%] md:gap-2">
+          <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-1 max-md:rounded-2xl max-md:bg-white/85 max-md:p-2 max-md:backdrop-blur md:bottom-[2%] md:left-[2.2%] md:gap-0 lg:gap-2">
             {SLIDES.map((s, i) => {
               const Icon = s.icon;
               const on = i === active;

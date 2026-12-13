@@ -1,11 +1,12 @@
 "use client";
 
 import { HeadingEnd } from "./HeadingMascot";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Play, PlaneTakeoffIcon, ArrowRight } from "lucide-react";
+import { useTheme } from "next-themes";
+import { Play, PlaneTakeoffIcon, ArrowRight, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -13,6 +14,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 export default function Hero({ children }: { children?: React.ReactNode }) {
   const { data: session } = authClient.useSession();
   const user = session?.user;
+
+  // the preview follows the app theme until the visitor picks one here; the landing page itself stays light
+  const { resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  const [picked, setPicked] = useState<boolean | null>(null);
+  useEffect(() => setMounted(true), []);
+  const dark = picked ?? (mounted && resolvedTheme === "dark");
 
   return (
     <div className="nexora-hero-root h-screen w-full overflow-y-auto overflow-x-hidden bg-background select-none font-body">
@@ -117,7 +125,7 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
 
           {/* CTA Button & Session State */}
           <div className="flex items-center gap-3">
-            {session ? (
+            {mounted && session ? (
               <div className="flex items-center gap-3">
                 <Avatar className="size-9 border border-white shadow-xs cursor-pointer transition-transform hover:scale-105">
                   {user?.image ? (
@@ -208,6 +216,17 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             >
               <Play className="h-4 w-4 fill-foreground text-foreground translate-x-0.5" />
             </button>
+
+            <button
+              type="button"
+              aria-label={dark ? "Show the light preview" : "Show the dark preview"}
+              title={dark ? "Light preview" : "Dark preview"}
+              aria-pressed={dark}
+              onClick={() => setPicked(!dark)}
+              className="h-11 w-11 flex items-center justify-center rounded-full border-0 bg-background shadow-[0_2px_12px_rgba(0,0,0,0.08)] hover:bg-background/80 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              {dark ? <Sun className="h-4 w-4 text-foreground" /> : <Moon className="h-4 w-4 text-foreground" />}
+            </button>
           </motion.div>
 
           {/* 5. Dashboard Preview */}
@@ -218,14 +237,25 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             className="mt-8 w-full max-w-5xl shrink-0"
           >
             <div className="dashboard-glass rounded-2xl p-3 md:p-4">
-              <Image
-                src="/hero1.png"
-                alt="Catelog app preview"
-                width={2000}
-                height={1069}
-                priority
-                className="w-full h-auto rounded-xl border border-black/[0.06] shadow-sm"
-              />
+              {/* both stacked, so switching cross-fades without a jump */}
+              <div className="relative overflow-hidden rounded-xl border border-black/[0.06] shadow-sm">
+                <Image
+                  src="/hero-white.png"
+                  alt="Catelog app preview"
+                  width={2786}
+                  height={1468}
+                  priority
+                  className="w-full h-auto"
+                />
+                <Image
+                  src="/hero-black.png"
+                  alt=""
+                  aria-hidden={!dark}
+                  fill
+                  sizes="(min-width: 1024px) 1024px, 100vw"
+                  className={`object-cover transition-opacity duration-500 ${dark ? "opacity-100" : "opacity-0"}`}
+                />
+              </div>
             </div>
           </motion.div>
         </main>

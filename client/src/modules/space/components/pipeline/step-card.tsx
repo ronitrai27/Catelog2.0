@@ -16,6 +16,7 @@ const SELECT =
 
 /** Transform to use when the user picks a source by hand. */
 function transformFor(from: FlatField, to: FlatField): Transform {
+  if (to.sem === "json") return "none"; // a list or object is handed over as it is
   const m = semScore(from, to);
   if (m) return from.inArray && m.transform === "none" ? "first_item" : m.transform;
   return from.type === "object" || from.type === "array" ? "to_json" : "to_string";
@@ -37,7 +38,12 @@ export function StepCard({
   onTrace?: () => void;
 }) {
   const step = steps[index];
-  const upstream = upstreamFields(steps, index);
+  // an agent is never connected to its own output
+  const upstream = upstreamFields(steps, index).filter((u) => steps.find((s) => s.id === u.stepId)?.agent.slug !== step.agent.slug);
+  // what the user can pick by hand, whatever the fields are called (the automatic wiring is far stricter): a list takes
+  // any list, an object any object, text takes any text, list or object
+  const fits = (u: FlatField, to: FlatField) =>
+    to.sem === "json" ? u.type === to.type && !u.inArray : semScore(u, to) !== null || u.type === "string" || (to.type === "string" && (u.type === "array" || u.type === "object"));
   const fields = editableInputs(step.inputs);
   const credits = creditsFor(step.agent.minMicros);
 
@@ -103,7 +109,7 @@ export function StepCard({
                   >
                     <option value="">{isDefault ? "Use default" : "Type a value"}</option>
                     {upstream
-                      .filter((u) => semScore(u, f) !== null || u.type === "string")
+                      .filter((u) => u.path === mapped?.source || fits(u, f))
                       .map((u) => (
                         <option key={u.path} value={u.path}>
                           {u.stepName}: {u.path.split(".").slice(1).join(".")}

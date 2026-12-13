@@ -49,16 +49,25 @@ export function IsoPot({ size = 30 }: { size?: number }) {
 export function ModeBadge({ mode }: { mode: Mode }) {
   if (mode === "pipeline") {
     return (
-      <motion.div
-        role="status"
-        initial={{ opacity: 0, y: 4, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: "spring", stiffness: 380, damping: 26 }}
-        className="inline-flex w-fit items-center gap-2 rounded-full border border-purple-200 bg-linear-to-r from-white to-purple-200 py-0.5 pr-4 pl-2 text-[11px] font-medium text-purple-900 shadow-sm dark:border-purple-400/25 dark:from-white/5 dark:to-purple-500/30 dark:text-purple-100"
-      >
-        <IsoPot />
-        Cooking mode activated
-      </motion.div>
+      // the badge, then a purple line to the end of the column: everything below it happened in cooking mode
+      <div role="status" className="flex w-full min-w-0 items-center gap-2">
+        <motion.div
+          initial={{ opacity: 0, y: 4, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: "spring", stiffness: 380, damping: 26 }}
+          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-purple-200 bg-linear-to-r from-white to-purple-200 py-0.5 pr-4 pl-2 text-[11px] font-medium text-black shadow-sm dark:border-purple-400/25 dark:from-white/5 dark:to-purple-500/30 dark:text-white"
+        >
+          <IsoPot />
+          Cooking mode activated
+        </motion.div>
+        <motion.span
+          aria-hidden="true"
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ duration: 0.5, delay: 0.15, ease: "easeOut" }}
+          className="h-px flex-1 origin-left bg-linear-to-r from-purple-400 to-purple-200 dark:from-purple-400/60 dark:to-purple-400/20"
+        />
+      </div>
     );
   }
   return (

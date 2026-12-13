@@ -164,10 +164,10 @@ export const fit = query({
   args: { slugs: v.array(v.string()), upstreamSlugs: v.array(v.string()) },
   handler: async (ctx, { slugs, upstreamSlugs }) => {
     const bySlug = async (slug: string) => ctx.db.query("agents").withIndex("by_slug", (q) => q.eq("slug", slug)).first();
-    const upstream: FlatField[] = [];
+    const upstream: Array<FlatField & { slug: string }> = [];
     for (const [i, slug] of upstreamSlugs.slice(0, 10).entries()) {
       const a = await bySlug(slug);
-      if (a) for (const f of flattenSchema(a.outputSchemaJson, "out")) upstream.push({ ...f, path: `u${i}.${f.path}` });
+      if (a) for (const f of flattenSchema(a.outputSchemaJson, "out")) upstream.push({ ...f, path: `u${i}.${f.path}`, step: i, slug });
     }
     const out = [];
     for (const slug of [...new Set(slugs)].slice(0, 40)) {
@@ -175,7 +175,8 @@ export const fit = query({
       if (!a) continue;
       const usable = !a.selfHosted && a.status === "active";
       const inputs = flattenSchema(a.inputSchemaJson, "in");
-      const c = compat(upstream, inputs);
+      // an agent is never connected to its own output
+      const c = compat(upstream.filter((f) => f.slug !== slug), inputs);
       const required = editableInputs(inputs).filter((f) => f.required && !f.hasDefault).map((f) => f.key);
       const fed = c.mappings.filter((m) => m.source !== null).map((m) => m.input);
       out.push({

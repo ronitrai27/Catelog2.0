@@ -16,7 +16,7 @@ export const PIPELINE_TOOL_LIST = [
   tool(async (a) => text(await pipelineFindAgents(a)), {
     name: "pipeline_find_agents",
     description:
-      "Search one hosted agent per pipeline stage, all stages in ONE call, in run order. Each stage after the first is ranked by how well it takes the previous stage's output. " +
+      "Search one hosted agent per pipeline stage, all stages in ONE call, in run order. Each stage is ranked by how well its agents do that job; an agent taken for an earlier stage is not offered again. " +
       "The user sees a picker with one section per stage and confirms one agent per stage. Self-hosted agents never appear (they can't run in a pipeline).",
     schema: PipelineFindArgs,
   }),

@@ -424,8 +424,11 @@ export function useChefChat(chatId: string | null) {
             );
           }
           if (event === "notice") {
-            const p = payload as { level?: "warning" | "info"; title: string; description?: string };
-            (p.level === "info" ? toast.info : toast.warning)(p.title, { description: p.description });
+            const p = payload as { level?: "warning" | "info" | "loading" | "done"; id?: string; title: string; description?: string };
+            const opts = { description: p.description, ...(p.id ? { id: p.id } : {}) };
+            if (p.level === "done") toast.dismiss(p.id);
+            else if (p.level === "loading") toast.loading(p.title, opts);
+            else (p.level === "info" ? toast.info : toast.warning)(p.title, opts);
           }
           if (event === "proposal") {
             const p = payload as { agentNames: string[]; totalCredits: number; enough: boolean };
@@ -500,6 +503,9 @@ export function useChefChat(chatId: string | null) {
       else fail("Connection lost. Please try again.");
     } finally {
       flushNow();
+      // a loading toast must not outlive the stream that would have closed it (Stop, lost connection)
+      toast.dismiss("pipeline-find");
+      toast.dismiss("pipeline-link");
       if (!handedOff) {
         if (inflight.current === ac) inflight.current = null;
         setBusy(false);
