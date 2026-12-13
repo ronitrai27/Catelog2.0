@@ -1,26 +1,31 @@
 "use client";
 
 import { HeadingEnd } from "./HeadingMascot";
+import SiteNav from "./SiteNav";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { useTheme } from "next-themes";
-import { Play, PlaneTakeoffIcon, ArrowRight, Moon, Sun } from "lucide-react";
+import { Play, PlaneTakeoffIcon, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { authClient } from "@/lib/auth-client";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ComingSoon } from "@/modules/web/components/ComingSoon";
+
+const SLIDE_MS = 4000;
+const SLIDES = [
+  { file: "hero", alt: "Building a pipeline in the Catelog chat" },
+  { file: "home-agent", alt: "Running an agent in Catelog" },
+  { file: "home-marketplace", alt: "The Catelog marketplace" },
+];
 
 export default function Hero({ children }: { children?: React.ReactNode }) {
-  const { data: session } = authClient.useSession();
-  const user = session?.user;
-
   // the preview follows the app theme until the visitor picks one here; the landing page itself stays light
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [picked, setPicked] = useState<boolean | null>(null);
   useEffect(() => setMounted(true), []);
   const dark = picked ?? (mounted && resolvedTheme === "dark");
+  const [slide, setSlide] = useState(0);
 
   return (
     <div className="nexora-hero-root h-screen w-full overflow-y-auto overflow-x-hidden bg-background select-none font-body">
@@ -84,76 +89,7 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
         {/* Subtle overlay gradient to ensure high readability */}
         <div className="absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-white/40 pointer-events-none z-[1]" />
 
-        {/* Navbar */}
-        <header className="relative z-20 flex items-center justify-between px-6 md:px-12 lg:px-20 py-5 font-body shrink-0">
-          {/* Logo */}
-          <div className="flex items-center gap-2 cursor-pointer">
-            <Image
-              src="/logo.svg"
-              alt="Catelog"
-              width={120}
-              height={36}
-              className="h-10 w-auto object-contain"
-              priority
-            />
-          </div>
-
-          {/* Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
-            <a href="#home" className="transition-colors hover:text-foreground">
-              Home
-            </a>
-            <a
-              href="#pricing"
-              className="transition-colors hover:text-foreground"
-            >
-              Marketplace
-            </a>
-            <a
-              href="/docs"
-              className="transition-colors hover:text-foreground"
-            >
-              Docs
-            </a>
-            <a
-              href="#contact"
-              className="transition-colors hover:text-foreground"
-            >
-              Contact
-            </a>
-          </nav>
-
-          {/* CTA Button & Session State */}
-          <div className="flex items-center gap-3">
-            {mounted && session ? (
-              <div className="flex items-center gap-3">
-                <Avatar className="size-9 border border-white shadow-xs cursor-pointer transition-transform hover:scale-105">
-                  {user?.image ? (
-                    <AvatarImage
-                      src={user.image}
-                      alt={user.name || "User avatar"}
-                    />
-                  ) : null}
-                  <AvatarFallback className="bg-gradient-to-tr from-violet-500 via-indigo-500 to-cyan-400 text-white font-semibold text-xs uppercase">
-                    {user?.name ? user.name.slice(0, 2) : "U"}
-                  </AvatarFallback>
-                </Avatar>
-
-                <Link href="/">
-                  <Button className="rounded-full px-5 text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm transition-all hover:scale-[1.02]">
-                    Continue <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-              </div>
-            ) : (
-              <Link href="/auth">
-                <Button className="rounded-full px-5 text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm transition-all hover:scale-[1.02]">
-                  Get Started
-                </Button>
-              </Link>
-            )}
-          </div>
-        </header>
+        <SiteNav />
 
         {/* Hero Content */}
         <main className="relative z-10 flex flex-col items-center w-full flex-1 px-4 pb-10 mt-10">
@@ -203,11 +139,7 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             transition={{ duration: 0.6, delay: 0.3, ease: "easeOut" }}
             className="mt-5 flex items-center gap-3"
           >
-            <Link href="/auth">
-              <Button className="rounded-full px-6 py-5 text-sm font-medium font-body bg-white text-primary-foreground hover:bg-primary/90 shadow-sm transition-all hover:scale-[1.02]">
-                Get Started <PlaneTakeoffIcon />
-              </Button>
-            </Link>
+            <ComingSoon className="h-11 px-6" />
 
             <button
               type="button"
@@ -237,24 +169,54 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             className="mt-8 w-full max-w-5xl shrink-0"
           >
             <div className="dashboard-glass rounded-2xl p-3 md:p-4">
-              {/* both stacked, so switching cross-fades without a jump */}
+              {/* every screenshot stacked, so switching cross-fades without a jump; the first sizes the box */}
               <div className="relative overflow-hidden rounded-xl border border-black/[0.06] shadow-sm">
-                <Image
-                  src="/hero-white.png"
-                  alt="Catelog app preview"
-                  width={2786}
-                  height={1468}
-                  priority
-                  className="w-full h-auto"
-                />
-                <Image
-                  src="/hero-black.png"
-                  alt=""
-                  aria-hidden={!dark}
-                  fill
-                  sizes="(min-width: 1024px) 1024px, 100vw"
-                  className={`object-cover transition-opacity duration-500 ${dark ? "opacity-100" : "opacity-0"}`}
-                />
+                <Image src="/hero-white.png" alt="" aria-hidden width={2786} height={1468} priority className="w-full h-auto invisible" />
+                {SLIDES.flatMap((sl, i) =>
+                  (["white", "black"] as const).map((tone) => {
+                    const on = i === slide && (tone === "black") === dark;
+                    return (
+                      <Image
+                        key={`${sl.file}-${tone}`}
+                        src={`/${sl.file}-${tone}.png`}
+                        alt={on ? sl.alt : ""}
+                        aria-hidden={!on}
+                        fill
+                        priority={i === 0}
+                        sizes="(min-width: 1024px) 1024px, 100vw"
+                        className={`object-cover object-top transition-opacity duration-700 ${on ? "opacity-100" : "opacity-0"}`}
+                      />
+                    );
+                  }),
+                )}
+              </div>
+              {/* one bar per screenshot: the current one fills in 4 seconds, then the next one starts */}
+              <div className="mt-3 flex gap-2 px-1" role="tablist" aria-label="App previews">
+                {SLIDES.map((sl, i) => (
+                  <button
+                    key={sl.file}
+                    type="button"
+                    role="tab"
+                    aria-selected={i === slide}
+                    aria-label={sl.alt}
+                    onClick={() => setSlide(i)}
+                    className="group flex-1 cursor-pointer py-1.5"
+                  >
+                    <span className="block h-1 w-full overflow-hidden rounded-full bg-black/10">
+                      {i < slide && <span className="block h-full w-full rounded-full bg-neutral-900/70" />}
+                      {i === slide && (
+                        <motion.span
+                          key={`bar-${slide}`}
+                          initial={{ width: "0%" }}
+                          animate={{ width: "100%" }}
+                          transition={{ duration: SLIDE_MS / 1000, ease: "linear" }}
+                          onAnimationComplete={() => setSlide((n) => (n + 1) % SLIDES.length)}
+                          className="block h-full rounded-full bg-neutral-900"
+                        />
+                      )}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
           </motion.div>

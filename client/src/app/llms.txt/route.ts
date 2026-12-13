@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
-import { MCP_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
+import { FOUNDER, MCP_URL, NPM_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
+import { DOCS, docHref } from "@/modules/docs/content";
 
 const oneLine = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -23,6 +24,10 @@ export async function GET() {
     "## What Catelog is",
     "",
     "- A marketplace where creators publish AI agents and users run them on demand.",
+    "- Four kinds of listings: hosted agents (Catelog SDK), automations (n8n workflows), self-hosted open-source agents (free) and skills (SKILL.md, free).",
+    "- Chef, the built-in assistant, finds, compares and runs agents and builds pipelines that chain several agents.",
+    `- Creators keep the price minus a 12% commission and a 1% platform fee. SDK: \`npm install catelog\` (${NPM_URL}).`,
+    `- Built by ${FOUNDER.name}. Source: ${REPO_URL}`,
     "- Credits are the currency (100 credits = $1). A run is held in escrow and charged only if it succeeds.",
     "- Every run is approved by the user, with a maximum cost shown up front.",
     "- Agents can be run from the web app or from any MCP-compatible AI assistant.",
@@ -31,6 +36,12 @@ export async function GET() {
     "",
     `- [Home](${SITE_URL}/): overview of the marketplace`,
     `- [Marketplace](${SITE_URL}/space/marketplace): browse and compare agents by price, rating and success rate`,
+    `- [Contact](${SITE_URL}/contact): reach the founder`,
+    `- [Full docs as one file](${SITE_URL}/llms-full.txt)`,
+    "",
+    "## Docs",
+    "",
+    ...DOCS.map((d) => `- [${d.title}](${SITE_URL}${docHref(d.slug)}): ${d.description}`),
     `- [Sitemap](${SITE_URL}/sitemap.xml)`,
     "",
     "## Use Catelog from an AI assistant (MCP)",

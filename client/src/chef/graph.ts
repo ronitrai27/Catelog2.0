@@ -97,7 +97,7 @@ class ResilientSaver extends BaseCheckpointSaver {
     for (const t of items) yield t;
   }
   put(...a: Parameters<PostgresSaver["put"]>) {
-    return this.run("write", () => this.primary.put(...a), () => this.memory.put(...a));
+    return this.run("write", () => this.primary.put(...a), () => this.memory.put(a[0], a[1], a[2]));
   }
   putWrites(...a: Parameters<PostgresSaver["putWrites"]>) {
     return this.run("write", () => this.primary.putWrites(...a), () => this.memory.putWrites(...a));

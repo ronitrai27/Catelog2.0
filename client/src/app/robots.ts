@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site";
 
 // Public pages: landing, marketplace and agent pages. Everything account-related stays out of indexes.
-const PUBLIC = ["/", "/space/marketplace", "/llms.txt"];
+const PUBLIC = ["/", "/docs", "/contact", "/privacy", "/space/marketplace", "/llms.txt", "/llms-full.txt"];
 const PRIVATE = ["/api/", "/oauth/", "/auth/", "/welcome", "/space/"];
 
 // AI search / answer-engine crawlers are welcome: being cited by them is part of GEO.

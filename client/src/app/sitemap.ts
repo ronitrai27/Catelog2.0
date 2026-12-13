@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../convex/_generated/api";
 import { SITE_URL } from "@/lib/site";
+import { DOCS, docHref } from "@/modules/docs/content";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Read agents at request time, not during the build prerender.
@@ -11,7 +12,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/`, lastModified: now, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/space/marketplace`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
+    ...DOCS.map((d) => ({ url: `${SITE_URL}${docHref(d.slug)}`, lastModified: now, changeFrequency: "weekly" as const, priority: d.slug ? 0.7 : 0.8 })),
+    { url: `${SITE_URL}/contact`, lastModified: now, changeFrequency: "monthly", priority: 0.4 },
+    { url: `${SITE_URL}/privacy`, lastModified: now, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/llms.txt`, lastModified: now, changeFrequency: "daily", priority: 0.3 },
+    { url: `${SITE_URL}/llms-full.txt`, lastModified: now, changeFrequency: "weekly", priority: 0.3 },
   ];
 
   // One entry per active agent. If Convex is unreachable at build time, still ship the static pages.

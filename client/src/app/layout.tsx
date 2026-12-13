@@ -4,7 +4,7 @@ import { ConvexClientProvider } from "@/provider/ConvexClientProvider";
 import { ThemeProvider } from "@/provider/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { jsonLd, KEYWORDS, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
+import { FOUNDER, jsonLd, KEYWORDS, NPM_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -28,8 +28,8 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   keywords: KEYWORDS,
-  authors: [{ name: SITE_NAME, url: SITE_URL }],
-  creator: SITE_NAME,
+  authors: [{ name: FOUNDER.name, url: FOUNDER.links[1] }],
+  creator: FOUNDER.name,
   publisher: SITE_NAME,
   category: "technology",
   alternates: { canonical: "/" },
@@ -81,6 +81,16 @@ const structuredData = {
       url: SITE_URL,
       logo: `${SITE_URL}/icon-512.png`,
       description: SITE_DESCRIPTION,
+      founder: { "@id": `${SITE_URL}/#founder` },
+      sameAs: [REPO_URL, NPM_URL],
+    },
+    {
+      "@type": "Person",
+      "@id": `${SITE_URL}/#founder`,
+      name: FOUNDER.name,
+      jobTitle: "Founder",
+      worksFor: { "@id": `${SITE_URL}/#organization` },
+      sameAs: FOUNDER.links,
     },
     {
       "@type": "WebSite",

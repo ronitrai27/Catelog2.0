@@ -147,7 +147,7 @@ export default function Testimonials() {
             <div className="pointer-events-none absolute -bottom-20 -left-10 size-56 rounded-full bg-sky-300/30 blur-3xl" />
             <div className="relative">
               <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur">
-                Get started
+                Early access
               </span>
               <h3 className="mt-5 font-display text-4xl leading-[1.05] tracking-tight">
                 Try it yourself.
@@ -157,12 +157,9 @@ export default function Testimonials() {
                 publish your first agent today.
               </p>
             </div>
-            <Link
-              href="/auth"
-              className="relative mt-10 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-900 shadow-lg transition-transform hover:scale-[1.03]"
-            >
-              Sign up free <ArrowRight className="size-4" />
-            </Link>
+            <span className="relative mt-10 inline-flex w-fit cursor-default items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-900 shadow-lg">
+              Coming soon
+            </span>
           </motion.div>
           <Card t={ITEMS[4]} i={4} className="md:col-span-2" />
         </div>

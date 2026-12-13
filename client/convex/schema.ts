@@ -847,4 +847,11 @@ export default defineSchema({
   })
     .index("by_keyId_window", ["keyId", "windowMinute"])
     .index("by_expiresAt", ["expiresAt"]),
+
+  /** The public contact page's messages (see contact.ts). */
+  contact_messages: defineTable({
+    email: v.string(),
+    message: v.string(),
+    createdAt: v.number(),
+  }).index("by_created", ["createdAt"]),
 });

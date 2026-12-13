@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
+import { ComingSoon } from "@/modules/web/components/ComingSoon";
 
 const COLS = [
   {
@@ -22,15 +23,22 @@ const COLS = [
   },
   {
     title: "From the community",
-    links: [
-      "Nova Research",
-      "Lava Creation",
-      "Competitor Teardown",
-      "Lead Finder",
-      "SEO Agent",
-    ],
+    links: [],
   },
 ];
+
+const FOOTER_LINKS: Record<string, string> = {
+  Marketplace: "/space/marketplace",
+  "How it works": "/docs",
+  Pricing: "/docs/concepts#credits",
+  "SDK Docs": "/docs/sdk",
+  Blog: "/docs/about",
+  Support: "/contact",
+  "Creator guide": "/docs/publishing",
+  "Privacy notice": "/privacy",
+  "Usage guidelines": "/docs/concepts",
+  "Terms of service": "/privacy",
+};
 
 export default function Footer() {
   return (
@@ -61,12 +69,15 @@ export default function Footer() {
               The marketplace for AI agents. Discover, rent and publish
               autonomous agents, and pay per run.
             </p>
-            <Link
-              href="/auth"
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2.5 text-sm font-medium text-white transition-transform hover:scale-[1.03]"
-            >
-              Get started today <ArrowRight className="size-4" />
-            </Link>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <ComingSoon className="rounded-lg px-4 py-2.5" />
+              <Link
+                href="/docs/publishing"
+                className="inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-black transition-transform hover:scale-[1.03]"
+              >
+                Register Agent
+              </Link>
+            </div>
             <p className="mt-4 text-xs text-neutral-600">
               © 2026 Catelog Inc. · Built for the agent economy
             </p>
@@ -75,15 +86,20 @@ export default function Footer() {
           {/* Link columns (placeholder links) */}
           {COLS.map((c) => (
             <div key={c.title}>
-              <h4 className="text-base font-semibold text-foreground">
+              <h4 className="text-base font-semibold text-neutral-900">
                 {c.title}
               </h4>
+              {c.links.length === 0 && (
+                <span className="mt-3 inline-flex rounded-full border border-neutral-300 bg-white/80 px-2.5 py-1 text-xs font-medium text-neutral-700">
+                  Coming soon
+                </span>
+              )}
               <ul className="mt-3 space-y-2.5">
                 {c.links.map((l) => (
                   <li key={l}>
                     <a
-                      href={["SDK Docs", "Creator guide"].includes(l) ? "/docs" : "#"}
-                      className="text-sm text-neutral-600 transition-colors hover:text-foreground"
+                      href={FOOTER_LINKS[l] ?? "#"}
+                      className="text-sm text-neutral-600 transition-colors hover:text-neutral-900"
                     >
                       {l}
                     </a>

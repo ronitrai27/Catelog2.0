@@ -6,6 +6,7 @@ export async function sendEmail(opts: {
   subject: string;
   html: string;
   text?: string;
+  reply_to?: string;
 }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {

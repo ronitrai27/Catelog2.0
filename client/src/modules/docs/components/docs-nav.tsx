@@ -3,13 +3,14 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { DOCS, docHref } from "../content";
 
-export const DOCS_NAV = [
-  {
-    title: "Getting Started",
-    items: [{ title: "What is Catelog?", href: "/docs" }],
-  },
-];
+/** Sidebar groups, in the order the pages are written in content.ts. */
+export const DOCS_NAV = DOCS.reduce<{ title: string; items: { title: string; href: string }[] }[]>((groups, d) => {
+  const g = groups.find((x) => x.title === d.group) ?? (groups.push({ title: d.group, items: [] }), groups[groups.length - 1]);
+  g.items.push({ title: d.title, href: docHref(d.slug) });
+  return groups;
+}, []);
 
 export function DocsSidebar() {
   const pathname = usePathname();

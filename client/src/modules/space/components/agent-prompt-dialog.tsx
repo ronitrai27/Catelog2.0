@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-type PromptPm = "npm" | "pnpm" | "bun";
+export type PromptPm = "npm" | "pnpm" | "bun";
 
 const promptInstall: Record<PromptPm, string> = {
   npm: "npm install catelog zod",
@@ -20,7 +20,7 @@ const promptInstall: Record<PromptPm, string> = {
   bun: "bun add catelog zod",
 };
 
-const buildTsPrompt = (pm: PromptPm) =>
+export const buildTsPrompt = (pm: PromptPm) =>
   `Catelog turns any AI agent (OpenAI, Vercel AI SDK, LangGraph, or plain TypeScript) into a marketplace-ready HTTP service. You write one execute() function;
 Install the Catelog SDK and its guide in your codebase with these commands, then start creating the agent.
 
