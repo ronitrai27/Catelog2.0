@@ -8,6 +8,7 @@ import { queryTags, searchTask, taskOnly } from "@/search/task";
 import { chefRequest, toolSignal, type ChefRequest } from "./context";
 import { parseSelection } from "./selection";
 import { asTransient } from "./transient";
+import { untrusted } from "./untrusted";
 
 /** What the model may pass. Anything else is rejected with a readable message, never thrown. */
 export const FindAgentsArgs = z.object({
@@ -349,7 +350,7 @@ async function byName(req: ChefRequest, modelQuery: string, limit: number, stric
     return exact
       ? {
           ok: true,
-          text: `The user selected "${exact.name}".\n${line(1, exact, [])}`,
+          text: `The user selected "${exact.name}".\n${untrusted(line(1, exact, []))}`,
           agents: [toCard(exact)],
           needsChoice: false,
           preselect: exact.slug,
@@ -394,7 +395,7 @@ ${byMeaning.text}` };
     : `No agent is named exactly "${usedRef}". Closest names (the user will pick one in the card list):`;
   return {
     ok: true,
-    text: `${head}\n${list.map((a, i) => line(i + 1, a, [])).join("\n")}${degraded.has(req) ? `\n${DEGRADED_NOTE}` : ""}`,
+    text: `${head}\n${untrusted(list.map((a, i) => line(i + 1, a, [])).join("\n"))}${degraded.has(req) ? `\n${DEGRADED_NOTE}` : ""}`,
     agents: list.map(toCard),
     needsChoice,
     preselect: exact?.slug ?? list[0].slug,
@@ -543,7 +544,7 @@ async function byTop(req: ChefRequest, query: string, limit: number, hosting: Ho
     text:
       `The ${ranked.length} best rated ${hostLabel(hosting)}agents ${scope}, ${stars ? "highest star rating first" : "best first"}. The user sees them as selectable cards, so do not list them again; ` +
       `say in a sentence or two which stands out and why (its rating and what its description says it does).${COMPARE_NEXT}\n` +
-      ranked.map((a, i) => line(i + 1, a, rank(a, 1).reasons)).join("\n") +
+      untrusted(ranked.map((a, i) => line(i + 1, a, rank(a, 1).reasons)).join("\n")) +
       (degraded.has(req) ? `\n${DEGRADED_TASK_NOTE}` : ""),
     agents: ranked.map(toCard),
     needsChoice: ranked.length > 1,
@@ -572,7 +573,7 @@ async function byTask(req: ChefRequest, query: string, limit: number, hosting: H
           `say in a sentence why it fits (from its description).\n`
         : `${ranked.length} ${hostLabel(hosting)}agents fit "${query}", ${byRating ? "highest rated first" : "best first"}; agents built for other jobs were left out. The user sees them as selectable cards ` +
           `and picks one, so do not list them again; say in a sentence or two which looks best and why, based on what each description says it does.${COMPARE_NEXT}\n`) +
-      ranked.map((r, i) => line(i + 1, r.a, r.reasons)).join("\n") +
+      untrusted(ranked.map((r, i) => line(i + 1, r.a, r.reasons)).join("\n")) +
       (degraded.has(req) ? `\n${DEGRADED_TASK_NOTE}` : ""),
     agents: ranked.map((r) => toCard(r.a)),
     needsChoice: ranked.length > 1,

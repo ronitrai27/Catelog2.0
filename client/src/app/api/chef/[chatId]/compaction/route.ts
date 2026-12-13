@@ -30,7 +30,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ chatId: 
     if (!(await compactionRunning(threadId))) {
       const due = await getChefGraph()
         .then((g) => g.getState({ configurable: { thread_id: threadId } }))
-        .then((s) => compactionDue(s.values as { turnCount?: number; compactedAtTurn?: number }))
+        .then((s) => compactionDue(s.values as Parameters<typeof compactionDue>[0]))
         .catch(() => true); // unsure: wait as before
       if (!due) return Response.json({ running: false, due: false });
     }

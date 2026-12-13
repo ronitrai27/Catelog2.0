@@ -5,6 +5,7 @@ import type { FindAgentsResult } from "./find-agents";
 import type { MyRun } from "./list-my-runs";
 import type { TestFault } from "../testing";
 import type { Mode } from "../mode";
+import type { ShownAgents } from "../state";
 import type { PickStep } from "./pipeline/shared";
 
 /**
@@ -119,7 +120,7 @@ export type ChefRequest = {
   /** Testing mode only: inject tool faults (#timeout, #fail, #failall in the message). */
   testFault?: TestFault;
   /** Per-turn counters: model step number, and the run note fetched once per turn. */
-  turn: { step: number; modeChanged?: boolean; runNote?: Promise<string>; pipelineNote?: Promise<string>; noReasoning?: boolean; toolCalls?: number; tier?: "heavy" | "instant"; forceHeavy?: boolean; modelErrors?: string[] };
+  turn: { step: number; modeChanged?: boolean; runNote?: Promise<string>; pipelineNote?: Promise<string>; noReasoning?: boolean; toolCalls?: number; tier?: "heavy" | "instant"; forceHeavy?: boolean; modelErrors?: string[]; proposing?: boolean; changed?: { skills?: string[]; mode?: Mode }; shown?: ShownAgents };
 };
 
 export const chefRequest = new AsyncLocalStorage<ChefRequest>();

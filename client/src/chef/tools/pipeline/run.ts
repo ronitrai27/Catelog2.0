@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { api } from "../../../../convex/_generated/api";
 import { ACTIVE_RUN, NO_PIPELINE, PLAN, fail, isFail, pid, readPipeline, request, thrown, warn, type PipeResult } from "./shared";
+import { untrusted } from "../untrusted";
 
 export const PipelineRunArgs = z.object({ plan: z.string().max(240).default("").describe(PLAN("that you are putting the Run button up").description) });
 export const PipelineStopArgs = z.object({ plan: z.string().max(240).default("").describe(PLAN("that you are stopping the pipeline").description) });
@@ -96,15 +97,15 @@ export async function pipelineResults(rawArgs: unknown): Promise<PipeResult> {
       if (s.outputJson) {
         const room = Math.max(0, Math.min(each, budget));
         budget -= room;
-        out = room ? `\n   Output${s.outputJson.length > room ? ` (first ${room} of ${s.outputJson.length} chars; the full output is in the run trace)` : ""}: ${s.outputJson.slice(0, room)}` : "";
+        out = room ? `\n   Output${s.outputJson.length > room ? ` (first ${room} of ${s.outputJson.length} chars; the full output is in the run trace)` : ""}:\n${untrusted(s.outputJson.slice(0, room))}` : "";
       }
-      return `${i + 1}. ${s.agentName}: ${s.status}${s.error ? ` (${s.error})` : ""}${cost}${secs}${out}`;
+      return `${i + 1}. ${s.agentName}: ${s.status}${s.error ? `\n${untrusted(s.error)}` : ""}${cost}${secs}${out}`;
     });
     const total = d.durationMs !== null ? `, took ${(d.durationMs / 1000).toFixed(0)}s` : "";
     return {
       ok: true,
       text:
-        `Pipeline run "${d.name}": ${d.status}${total}, ${credits(d.charged)} credits charged${d.heldCredits ? `, ${credits(d.heldCredits)} still held` : ""}.${d.error ? ` Error: ${d.error}` : ""}\n${lines.join("\n")}\n\n` +
+        `Pipeline run "${d.name}": ${d.status}${total}, ${credits(d.charged)} credits charged${d.heldCredits ? `, ${credits(d.heldCredits)} still held` : ""}.${d.error ? `\nError:\n${untrusted(d.error)}` : ""}\n${lines.join("\n")}\n\n` +
         (ACTIVE_RUN.has(d.status)
           ? "It is still running: report progress so far in one or two lines."
           : "Summarise what each step produced in plain words (2-5 short lines), not the raw JSON."),

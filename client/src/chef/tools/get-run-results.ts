@@ -2,6 +2,7 @@ import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import { chefRequest } from "./context";
 import { asTransient } from "./transient";
+import { untrusted } from "./untrusted";
 
 export const GetRunResultsArgs = z.object({
   // First on purpose: streamed as the "thinking" line, like the other tools.
@@ -47,14 +48,14 @@ export async function getRunResults(rawArgs: unknown): Promise<GetRunResultsResu
       ok: true,
       text: [
         `RUN ${r.id}: ${r.agentName}`,
-        `Status: ${r.status}${r.error ? ` (${r.error.code}: ${r.error.message})` : ""}`,
+        `Status: ${r.status}${r.error ? `\nError, as reported:\n${untrusted(`${r.error.code}: ${r.error.message}`)}` : ""}`,
         `Took: ${secs}`,
         `Credits: held ${r.holdCredits ?? "n/a"}, charged ${r.chargedCredits ?? "n/a"}`,
         `Schema check: ${r.schemaCheckJson ?? "not recorded"}`,
         `Token usage: not tracked by the marketplace`,
         `Input given: ${r.inputJson ?? "(too large to show)"}`,
         clipped
-          ? `Output (${r.outputChars} chars${r.outputChars > OUTPUT_FOR_MODEL ? `, truncated to the first ${OUTPUT_FOR_MODEL}; the user can open the full output with the Open output button` : ""}):\n${clipped}`
+          ? `Output (${r.outputChars} chars${r.outputChars > OUTPUT_FOR_MODEL ? `, truncated to the first ${OUTPUT_FOR_MODEL}; the user can open the full output with the Open output button` : ""}):\n${untrusted(clipped)}`
           : "Output: none stored.",
       ].join("\n"),
     };
