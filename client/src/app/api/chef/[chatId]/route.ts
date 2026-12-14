@@ -12,6 +12,7 @@ import { getChefGraph } from "@/chef/graph";
 import { REFUSAL_TEXT, guardHistory, refusalFor, runClassifiers } from "@/chef/guard/node";
 import { regexGuard } from "@/chef/guard/regex";
 import { maybeCompact, waitForCompaction } from "@/chef/context/compact";
+import { FAILED_NOTE, saveStoppedTurn, STOPPED_NOTE } from "@/chef/stop";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
 import { CFG } from "@/chef/config";
 import { Timing } from "@/chef/timing";
@@ -159,7 +160,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   const threadConfig = { configurable: { thread_id: threadId } };
   if (isTurnSaving(threadId)) return turnBusy(); // early out: nothing below has run yet
   // what the graph runs with: the same thread, plus redacted LangSmith tracing and the chat id as the trace thread
-  const runConfig = { ...threadConfig, callbacks: tracingCallbacks(), metadata: traceMetadata(chatId), tags: ["catelog-chef"] };
+  const runConfig = { ...threadConfig, recursionLimit: CFG.recursionLimit, callbacks: tracingCallbacks(), metadata: traceMetadata(chatId), tags: ["catelog-chef"] };
   // Everything before the stream opens runs side by side, each with a timeout, so the browser hears back fast.
   // 5 new questions per minute per user (approval answers and rewinds are not questions); fails open on a slow Redis.
   let tLimitMs = 0;
@@ -520,6 +521,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         outbox.push({ messageId: id, role: "assistant", kind: "text", text: reply, createdAt: at });
       };
 
+      /** A turn that stops or fails midway leaves nothing from the agent in the thread: write what it did. */
+      const keepUnfinishedTurn = async (note: string) => {
+        if (isResume) return;
+        const { changed, shown } = store.turn;
+        await saveStoppedTurn(graph, threadConfig, {
+          messageId,
+          partial,
+          note,
+          pipelineId: store.pipelineId,
+          skills: changed?.skills,
+          mode: changed?.mode,
+          shownAgents: shown,
+        }).catch((err) => console.error(`[chef] chat=${chatId} saving the unfinished turn failed:`, err instanceof Error ? err.message : err));
+      };
+
       try {
         if (resume) {
           // HITL answer: resume the paused graph; only the hitl node runs
@@ -610,14 +626,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         if (req.signal.aborted) {
           // Stop: keep what was already said, so the chat and the history agree
           stopped = true;
+          const unanswered = !replied;
           if (partial.trim() && !replied) {
             replied = true;
             outbox.push({ messageId: replyId, role: "assistant", kind: "text", text: partial, durationMs: ms(), createdAt: Date.now() });
           }
+          if (unanswered) await keepUnfinishedTurn(STOPPED_NOTE);
         } else {
           console.error(`[chef] chat=${chatId} turn failed after ${ms()}ms:`, e);
           const f = friendlyError(e);
           send("error", { message: f.message, code: f.code, detail: f.detail });
+          // the answer may already be on screen: then it is kept as it is, without a note
+          await keepUnfinishedTurn(replied ? "" : FAILED_NOTE);
         }
       } finally {
         // 💬 from the first token to the end, 🏁 when the first token reached the browser

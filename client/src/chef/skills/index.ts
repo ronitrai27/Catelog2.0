@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { AIMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, ToolMessage } from "@langchain/core/messages";
 
 /**
  * Chef's skills: know-how loaded only when a task needs it (LangChain's "skills" pattern, progressive disclosure).
@@ -85,6 +85,10 @@ export function skillsPromptList(): string {
 
 /** What load_skill hands the model: the body, under a short header. */
 export const skillText = (s: Skill) => `Loaded skill: ${s.name}\n\n${s.body}`;
+
+/** Whether the skill's instructions are already among these messages, so a second copy would only cost context. */
+export const hasSkillText = (messages: readonly BaseMessage[], name: string): boolean =>
+  messages.some((m) => m.type === "tool" && typeof m.content === "string" && m.content.startsWith(`Loaded skill: ${name}\n`));
 
 /**
  * The exchange a model-made load_skill call would leave in the history, written by code instead (the guard's fast

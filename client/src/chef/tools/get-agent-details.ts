@@ -5,6 +5,7 @@ import { asTransient } from "./transient";
 import { chefRequest } from "./context";
 import { lookupByName } from "./find-agents";
 import { githubRepoOf, readmeExcerpt } from "./readme";
+import { untrusted } from "./untrusted";
 
 /** What the model may pass: 1 to 3 agent names, exactly as the user or find_agents gave them. */
 export const GetAgentDetailsArgs = z.object({
@@ -173,7 +174,7 @@ export async function getAgentDetails(rawArgs: unknown): Promise<GetAgentDetails
         `Then list the newest reviews (up to 5) under the table, one short line each: rating, date and the comment.`;
     return {
       ok: true,
-      text: `${notes.length ? `${notes.join("\n")}\n` : ""}${how}${selfNote}\nUse only these facts; say "n/a" for missing ones.\n\n${rows.map((d) => block(d, readmes.get(d.id))).join("\n\n")}`,
+      text: `${notes.length ? `${notes.join("\n")}\n` : ""}${how}${selfNote}\nUse only these facts; say "n/a" for missing ones.\n\n${untrusted(rows.map((d) => block(d, readmes.get(d.id))).join("\n\n"))}`,
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

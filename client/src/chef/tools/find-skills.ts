@@ -2,6 +2,7 @@ import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import { chefRequest } from "./context";
 import { asTransient } from "./transient";
+import { untrusted } from "./untrusted";
 
 export const FindSkillsArgs = z.object({
   plan: z
@@ -117,7 +118,7 @@ export async function findSkills(rawArgs: unknown): Promise<FindSkillsResult> {
         `${scored.length} skill${scored.length === 1 ? "" : "s"} match "${query}", best first. Skills are free SKILL.md packages the user installs in their own agent ` +
         `(Claude, Codex, etc.); Catelog does not run them, so there is nothing to run or pay for here. The user sees them as cards with an Open button, so do not list them again; ` +
         `say in one or two sentences which fits best and why, based on the descriptions. The excerpts are cut short on purpose: never claim what a skill does beyond them.\n` +
-        lines.join("\n"),
+        untrusted(lines.join("\n")),
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

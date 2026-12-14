@@ -187,6 +187,12 @@ export function reduceShown(current: ShownAgents, update: ShownAgents): ShownAge
 export const shownAgentsChannel = () =>
   new ReducedValue(ShownAgents.default(() => ({ ...EMPTY_SHOWN })), { reducer: reduceShown });
 
+/**
+ * A key where the last write wins, like a plain key, except that two writes in the same step are not an error. The
+ * model may call two tools at once, and a plain key then throws InvalidUpdateError and the whole turn fails.
+ */
+export const lastWrite = <T>(schema: z.ZodType<T>) => new ReducedValue(schema, { reducer: (_current: T, next: T) => next });
+
 /** Guard verdicts kept in the checkpoint (newest last); older ones are dropped so the blob does not grow forever. */
 const MAX_GUARDS = 20;
 
@@ -206,17 +212,17 @@ export const ChefGraphState = new StateSchema({
   }),
   spentCredits: new ReducedValue(z.number().default(0), { reducer: (a, b) => a + b }),
   /** A run approval waiting on the human (HITL). Set by the agent's propose_run, cleared by the hitl node once answered. */
-  proposal: PendingProposal.nullable().default(null),
+  proposal: lastWrite(PendingProposal.nullable().default(null)),
   /** Set by the guard on every turn: true means the turn is refused and no further step runs. */
   blocked: z.boolean().default(false),
   /** Why the guard refused this turn (picks the fixed reply: self-harm and "try again" have their own). */
   blockReason: z.string().default(""),
   /** Normal chef or pipeline ("cooking") mode. Set by the guard each turn (see mode.ts) and kept across turns. */
-  mode: z.enum(MODES).default("chef"),
+  mode: lastWrite(z.enum(MODES).default("chef")),
   /** The saved pipeline Chef is working on (set by pipeline_edit when it creates one). */
-  pipelineId: z.string().nullable().default(null),
+  pipelineId: lastWrite(z.string().nullable().default(null)),
   /** Skills loaded in this conversation (see chef/skills): their tools are bound to the model. */
-  skills: z.array(z.string()).default(() => []),
+  skills: lastWrite(z.array(z.string()).default(() => [])),
   /** Which model answers this turn (chosen by the guard). */
   modelKind: z.enum(["instant", "heavy"]).default("heavy"),
   /** The instant model's answer, produced in parallel with the guard and kept only if the guard allows it. */

@@ -14,6 +14,11 @@ const effort = (name: string, fallback: (typeof EFFORTS)[number]) =>
   (EFFORTS as readonly string[]).includes(process.env[name] ?? "") ? (process.env[name] as (typeof EFFORTS)[number]) : fallback;
 
 export const CFG = {
+  /**
+   * LangGraph steps one turn may take (its default is 25). A tool round is about 6 steps, so 25 was used up by three
+   * tool calls, which building a pipeline needs. This must stay above 6 x the model call limit (8).
+   */
+  recursionLimit: num("CHEF_RECURSION_LIMIT", 100),
   /** Reasoning effort of the instant model. gpt-6-luna uses no reasoning at all on "low" (so no "Thinking" summary). */
   instantEffort: effort("CHEF_INSTANT_EFFORT", "medium"),
   /** Each guard classifier (Decisions) gets this long. */
@@ -23,8 +28,11 @@ export const CFG = {
   rateLimitTimeoutMs: num("CHEF_RATELIMIT_TIMEOUT_MS", 1500),
   /** A new turn waits at most this long for a compaction still writing the thread. */
   compactWaitMs: num("CHEF_COMPACT_WAIT_MS", 4000),
-  /** Compaction runs every N turns (minimum 2). */
+  /** Compaction runs every N turns (minimum 2)... */
   compactEvery: Math.max(2, num("CHEF_COMPACT_EVERY", 10)),
+  /** ...or sooner, once the saved history reaches this many messages or characters (about 4 characters a token). */
+  compactMessages: num("CHEF_COMPACT_MESSAGES", 30),
+  compactChars: num("CHEF_COMPACT_CHARS", 48_000),
   /** The summarizer model gets this long. */
   summarizeTimeoutMs: num("CHEF_SUMMARIZE_TIMEOUT_MS", 45_000),
   /** One tool attempt may take this long. */

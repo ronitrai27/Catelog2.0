@@ -25,6 +25,8 @@ export const ChefMarkdown = memo(function ChefMarkdown({ children, compact = fal
               {children}
             </a>
           ),
+          // never load an image the model wrote: its URL could carry chat data to another server
+          img: ({ alt }) => (alt ? <span>{alt}</span> : null),
           ul: ({ children }) => <ul className="ml-5 list-disc space-y-1">{children}</ul>,
           ol: ({ children }) => <ol className="ml-5 list-decimal space-y-1">{children}</ol>,
           h1: ({ children }) => <h3 className="text-lg font-semibold">{children}</h3>,

@@ -2,7 +2,7 @@ import type { GraphNode } from "@langchain/langgraph";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { ChefGraphState } from "../state";
 import { nextMode, type Mode } from "../mode";
-import { PIPELINE_SKILL, preloadMessages } from "../skills";
+import { hasSkillText, PIPELINE_SKILL, preloadMessages } from "../skills";
 import { askDecisions, DecisionsError, mergeResults, warmDecisions, type DecisionInput, type DecisionQuestion } from "./decisions";
 import { GUARD_HISTORY_MESSAGES, SAFETY_QUESTIONS, guardInput, routingQuestions, type HistoryTurn } from "./questions";
 import { decide } from "./router";
@@ -189,7 +189,11 @@ export const guardNode: GraphNode<typeof ChefGraphState> = async (state) => {
   let skillUpdate: { skills?: string[]; messages?: ReturnType<typeof preloadMessages> } = {};
   if (modeChanged && mode === "pipeline" && !loaded.includes(PIPELINE_SKILL)) {
     const callId = `skill-${(store?.turnId ?? String(Date.now())).slice(0, 40)}`;
-    skillUpdate = { skills: [...loaded, PIPELINE_SKILL], messages: preloadMessages(PIPELINE_SKILL, callId) };
+    // coming back to pipeline mode: the instructions from last time are still in the history, only the tools are re-bound
+    skillUpdate = {
+      skills: [...loaded, PIPELINE_SKILL],
+      ...(hasSkillText(msgs, PIPELINE_SKILL) ? {} : { messages: preloadMessages(PIPELINE_SKILL, callId) }),
+    };
     store?.emit?.({ t: "tool", id: callId, step: 0, name: "load_skill", status: "done", args: { name: PIPELINE_SKILL }, output: "Loaded the pipeline-creation skill.", attempt: 1, maxAttempts: 1, durationMs: 0 });
   } else if (modeChanged && mode === "chef" && loaded.includes(PIPELINE_SKILL)) {
     skillUpdate = { skills: loaded.filter((x) => x !== PIPELINE_SKILL) };
@@ -237,5 +241,6 @@ export const finalizeNode: GraphNode<typeof ChefGraphState> = async (state) => {
   const turnCount = state.turnCount + 1;
   if (state.blocked) return { messages: [new AIMessage(refusalFor(state.blockReason))], draft: "", turnCount };
   if (state.modelKind === "instant" && state.draft) return { messages: [new AIMessage(state.draft)], draft: "", turnCount };
-  return { phase: "understand" as const, draft: "", turnCount };
+  // chit-chat with no draft (the instant model failed or said nothing): the agent answers, never silence
+  return { phase: "understand" as const, draft: "", turnCount, modelKind: "heavy" as const };
 };
