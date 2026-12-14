@@ -1,23 +1,14 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { getRedis } from "@/lib/redis/client";
 import { getToken } from "@/lib/auth-server";
+import { type Session, SessionUnavailable, verifySessionToken } from "./session";
 import { isTestingMode, TESTING_USER_ID } from "./testing";
 
 /** Questions one user may send the chef per window. Approval answers (resume) are not counted. */
 export const CHEF_LIMIT = 5;
 export const CHEF_WINDOW = "60 s";
 
-/** The user id from the session token. It only namespaces the thread and the limiter; Convex still verifies the token on every write. */
-function subjectOf(jwt: string): string | null {
-  try {
-    const payload = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
-    return typeof payload.sub === "string" ? payload.sub : null;
-  } catch {
-    return null;
-  }
-}
-
-export type ChefGate = { ok: true; token: string; userId: string; testing: boolean } | { ok: false; response: Response };
+export type ChefGate = { ok: true; token: string; userId: string; email?: string; testing: boolean } | { ok: false; response: Response };
 
 /**
  * Gate in front of the chef route: only a signed-in user gets through (guests and missing sessions get 401 with
@@ -25,13 +16,21 @@ export type ChefGate = { ok: true; token: string; userId: string; testing: boole
  */
 export async function chefAuth(): Promise<ChefGate> {
   const token = await getToken();
-  const userId = token ? subjectOf(token) : null;
-  if (!token || !userId) {
+  let session: Session | null = null;
+  try {
+    // the user id decides the chat memory, the limits and the budget, so the token's signature is checked here
+    session = token ? await verifySessionToken(token) : null;
+  } catch (e) {
+    if (!(e instanceof SessionUnavailable)) throw e;
+    console.error("[chef] could not fetch the session keys:", e.message);
+    return { ok: false, response: Response.json({ error: "Couldn't check your sign-in. Please try again.", code: "AUTH_UNAVAILABLE" }, { status: 503 }) };
+  }
+  if (!token || !session) {
     // dev testing mode: a guest may talk to the chef (nothing is saved for them)
     if (isTestingMode()) return { ok: true, token: "", userId: TESTING_USER_ID, testing: true };
     return { ok: false, response: Response.json({ error: "You need to log in first.", code: "LOGIN_REQUIRED" }, { status: 401 }) };
   }
-  return { ok: true, token, userId, testing: false };
+  return { ok: true, token, userId: session.userId, email: session.email, testing: false };
 }
 
 let limiter: Ratelimit | null | undefined;

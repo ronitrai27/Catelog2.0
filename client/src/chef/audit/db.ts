@@ -26,7 +26,7 @@ export type UsageRow = {
   estimated: boolean;
   error: string | null;
 };
-export type Batch = { audit: AuditRow[]; usage: UsageRow[] };
+export type Batch = { audit: AuditRow[]; usage: UsageRow[]; users?: { user_id: string; email: string }[] };
 
 const WHO = "id uuid primary key, at timestamptz not null, user_id text not null, chat_id text, turn_id text";
 
@@ -47,11 +47,16 @@ create or replace trigger chef_audit_keep before update or delete on chef_audit 
 create or replace trigger chef_audit_no_truncate before truncate on chef_audit for each statement execute function chef_append_only();
 create or replace trigger chef_llm_usage_keep before update or delete on chef_llm_usage for each row execute function chef_append_only();
 create or replace trigger chef_llm_usage_no_truncate before truncate on chef_llm_usage for each statement execute function chef_append_only();
+create index if not exists chef_audit_turns on chef_audit (at desc) where kind = 'turn';
+-- these two can change: who a user id belongs to (erasable), and the budgets the admin sets
+create table if not exists chef_user (user_id text primary key, email text not null, seen_at timestamptz not null default now());
+create table if not exists chef_budget (user_id text primary key, daily_tokens bigint not null check (daily_tokens >= 0),
+  enforce boolean not null default true, updated_at timestamptz not null default now(), updated_by text);
 `;
 
 const g = globalThis as unknown as { __chefAuditPool?: pg.Pool; __chefAuditSchema?: Promise<void> };
 
-function pool(): pg.Pool | null {
+export function auditPool(): pg.Pool | null {
   const url = process.env.DATABASE_URL;
   if (!url || process.env.CHEF_AUDIT === "off") return null;
   if (!g.__chefAuditPool) {
@@ -63,7 +68,8 @@ function pool(): pg.Pool | null {
 
 /** Creates the tables once. The advisory lock stops two servers creating them at the same moment. */
 export async function ensureAuditSchema(db: pg.Pool | pg.Client): Promise<void> {
-  const found = await db.query<{ t: string | null }>("select to_regclass('chef_llm_usage')::text as t");
+  // the newest table: when it is missing the whole (repeatable) script runs, which also upgrades an older database
+  const found = await db.query<{ t: string | null }>("select to_regclass('chef_budget')::text as t");
   if (found.rows[0]?.t) return;
   // one statement string runs as one transaction, so the lock is held until all of it is made
   await db.query(`select pg_advisory_xact_lock(hashtext('chef_audit_schema')); ${AUDIT_DDL}`);
@@ -92,12 +98,22 @@ export async function insertBatch(db: pg.Pool | pg.Client, batch: Batch): Promis
 
 /** Writes to the real database. Does nothing without DATABASE_URL (tests) or with CHEF_AUDIT=off. Throws on failure. */
 export async function writeBatch(batch: Batch): Promise<void> {
-  const db = pool();
+  const db = auditPool();
   if (!db) return;
+  await ensureSchema();
+  await insertBatch(db, batch);
+  for (const u of batch.users ?? []) {
+    await db.query("insert into chef_user (user_id, email) values ($1, $2) on conflict (user_id) do update set email = excluded.email, seen_at = now()", [u.user_id, u.email]);
+  }
+}
+
+/** Makes sure the tables exist, once per process. */
+export function ensureSchema(): Promise<void> {
+  const db = auditPool();
+  if (!db) return Promise.resolve();
   g.__chefAuditSchema ??= ensureAuditSchema(db).catch((e) => {
-    g.__chefAuditSchema = undefined; // try again on the next write
+    g.__chefAuditSchema = undefined; // try again next time
     throw e;
   });
-  await g.__chefAuditSchema;
-  await insertBatch(db, batch);
+  return g.__chefAuditSchema;
 }

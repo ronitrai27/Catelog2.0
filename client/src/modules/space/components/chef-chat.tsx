@@ -372,7 +372,7 @@ export function useChefChat(chatId: string | null) {
           });
         } else {
           toast.warning(body?.error ?? "You're sending messages too fast. Please wait a moment.", {
-            description: "Limit: 5 messages per minute.",
+            ...(body?.code === "BUDGET" ? {} : { description: "Limit: 5 messages per minute." }),
           });
         }
         return;

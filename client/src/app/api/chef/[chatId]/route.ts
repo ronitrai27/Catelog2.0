@@ -8,6 +8,7 @@ import type { PendingProposal, ShownAgents } from "@/chef/state";
 import type { Mode } from "@/chef/mode";
 import { z } from "zod";
 import { chefAuth, chefRateLimit } from "@/chef/gate";
+import { addUsage, budgetFor, isOver } from "@/chef/budget";
 import { getChefGraph } from "@/chef/graph";
 import { REFUSAL_TEXT, guardHistory, refusalFor, runClassifiers } from "@/chef/guard/node";
 import { regexGuard } from "@/chef/guard/regex";
@@ -24,6 +25,9 @@ import { flushTraces, traceMetadata, tracingCallbacks } from "@/chef/tracing";
 import { chefRequest, createGuardGate, type ChefRequest, type HeavyEvent } from "@/chef/tools/context";
 
 export const maxDuration = 300;
+
+/** The first turn a server process answers is slower (connections, compiling): marked so latency can tell them apart. */
+const served = globalThis as unknown as { __chefWarm?: boolean };
 
 const TextBody = z.object({
   messageId: z.string().uuid(),
@@ -173,6 +177,7 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
   if (!gate.ok) return gate.response;
   const { token, userId, testing } = gate;
   audit.userId = userId;
+  audit.email = gate.email;
   audit.chatId = chatId;
   audit.turnId = messageId;
   recordEvent("request", {
@@ -203,9 +208,18 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
     return snap;
   });
   stateP.catch(() => {}); // reported below
-  const limited = await limitP;
+  // the daily token budget, read beside the other checks so it adds no time of its own
+  const budgetP = isResume || isRewind ? Promise.resolve(null) : budgetFor(userId);
+  const [limited, budget] = await Promise.all([limitP, budgetP]);
   timing.add("🚦", "limit", tLimitMs, 5);
   if (limited) return limited;
+  if (budget && isOver(budget)) {
+    recordEvent("budget_blocked", { used: budget.used, limit: budget.limit });
+    return Response.json(
+      { error: "You've used today's token budget. It frees up over the next 24 hours.", code: "BUDGET" },
+      { status: 429 },
+    );
+  }
 
   const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
   if (token) convex.setAuth(token);
@@ -699,7 +713,11 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
         // 🪫 how long the graph kept saving after the answer was shown: this is how long Send stays disabled
         if (tAnswerAt) timing.add("🪫", "save-tail", ms() - tAnswerAt, 5);
         timing.print(`⏱️ ${(ms() / 1000).toFixed(1)}s${stopped ? " ⏹️" : refused ? " ⛔" : ""}`);
+        const cold = !served.__chefWarm;
+        served.__chefWarm = true;
+        addUsage(userId, audit.tokens.total);
         audit.event("turn", {
+          cold,
           status: stopped ? "stopped" : failure ? "failed" : refused ? "blocked" : "ok",
           reply: answerText || partial,
           ms: ms(),

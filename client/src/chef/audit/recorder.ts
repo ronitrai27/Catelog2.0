@@ -36,6 +36,8 @@ export type Sink = (batch: Batch) => Promise<void>;
 
 export class Recorder {
   userId = "";
+  /** From the verified session, so the admin page can say who a user id is. */
+  email?: string;
   chatId: string | null = null;
   turnId: string | null = null;
   /** The route registers its own flush for a streamed turn. */
@@ -112,6 +114,7 @@ export class Recorder {
     try {
       if (!this.userId) return;
       const mine = this.batch();
+      if (this.email) mine.users = [{ user_id: this.userId, email: this.email }];
       const queue = waiting.splice(0);
       if (size(mine)) queue.push({ batch: mine, tries: 0 });
       for (const item of queue) {
