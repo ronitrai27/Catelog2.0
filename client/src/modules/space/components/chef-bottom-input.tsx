@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { PixelStatus, type ChefPhase } from "./chef-pixel-status";
+import { LiveMeter, type TokenMeter } from "./chef-token-meter";
 import { Tip } from "./tip";
 import { motion } from "framer-motion";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
@@ -14,6 +15,7 @@ export function ChefBottomInput({
   busy = false,
   saving = false,
   onStop,
+  meter,
   prefill,
   wide = false,
   phase = null,
@@ -31,6 +33,8 @@ export function ChefBottomInput({
   saving?: boolean;
   /** Stop the answer midway. */
   onStop?: () => void;
+  /** The running turn's time and token count, shown above the box while the chef works. */
+  meter?: RefObject<TokenMeter>;
   /** Text to put back in the input (after a rewind); `nonce` makes the same text apply twice. */
   prefill?: { text: string; nonce: number } | null;
 }) {
@@ -59,6 +63,12 @@ export function ChefBottomInput({
       transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1], delay: 0.35 }}
       className="w-full shrink-0 px-4 pb-5 pt-2"
     >
+      {/* above the box, outside the scrolling chat, so it is in view wherever the user has scrolled */}
+      {busy && meter && (
+        <div className={wide ? "mb-1.5 w-full" : "mx-auto mb-1.5 max-w-3xl"}>
+          <LiveMeter meter={meter} />
+        </div>
+      )}
       <ComposerLoader
         className={wide ? "w-full" : "mx-auto max-w-3xl"}
         colors={["#ddd6fe", "#8b7cf6", "#6d5ef0", "#c4b5fd"]}

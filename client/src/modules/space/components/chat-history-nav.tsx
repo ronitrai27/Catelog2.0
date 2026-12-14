@@ -41,6 +41,8 @@ export function ChatHistoryNav() {
         const { more } = await clearAll({});
         if (!more) break;
       }
+      // also drop Chef's own memory of those chats (the audit record stays). The history is gone either way.
+      void fetch("/api/chef/forget", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
       setConfirm(false);
       toast.success("Chat history cleared.");
       if (pathname.startsWith("/space/chat/")) {

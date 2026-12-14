@@ -2,6 +2,7 @@
  * OpenAI Decisions API (POST /v1/decisions, gpt-6-luna): typed questions in, probabilities out.
  * Request: { model, input, questions[] }. Response: { answers[] } in question order, each carrying its question `name`.
  */
+import { apiUsage, auditStore, recordCall } from "../audit/recorder";
 import { CFG } from "../config";
 
 const DECISIONS_URL = "https://api.openai.com/v1/decisions";
@@ -47,6 +48,9 @@ export async function askDecisions(
   if (!key) throw new DecisionsError("OPENAI_API_KEY / OPENAPI_KEY not set");
   const model = process.env.DECISIONS_MODEL ?? "gpt-6-luna";
   const started = Date.now();
+  const sentChars = JSON.stringify({ input, questions }).length;
+  const audit = (status: "ok" | "error" | "aborted", usage?: unknown, error?: string) =>
+    recordCall({ purpose: "guard", provider: "openai", model, latencyMs: Date.now() - started, status, usage: apiUsage(usage), sentChars, error });
   try {
     const res = await fetch(DECISIONS_URL, {
       method: "POST",
@@ -60,6 +64,7 @@ export async function askDecisions(
       throw new DecisionsError(`Decisions HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
     }
     const json = (await res.json()) as { answers?: DecisionAnswer[]; usage?: { input_tokens?: number } };
+    audit("ok", json.usage);
     if (!Array.isArray(json.answers)) throw new DecisionsError("Decisions response has no answers");
     const byName: Record<string, DecisionAnswer> = {};
     // answers come back in question order; fall back to the position when a name is missing
@@ -69,8 +74,13 @@ export async function askDecisions(
     });
     return { byName, ms: Date.now() - started, inputTokens: json.usage?.input_tokens };
   } catch (e) {
-    if (e instanceof DecisionsError) throw e;
+    if (e instanceof DecisionsError) {
+      audit("error", undefined, e.message);
+      throw e;
+    }
     const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    // timed out, or the hedge that lost: the request had gone out
+    audit(timedOut ? "aborted" : "error", undefined, e instanceof Error ? e.message : undefined);
     throw new DecisionsError(timedOut ? `Decisions timed out after ${timeoutMs}ms` : e instanceof Error ? e.message : "Decisions request failed");
   }
 }
@@ -92,7 +102,9 @@ export function mergeResults(...rs: (DecisionsResult | null)[]): DecisionsResult
  */
 let warmed: Promise<void> | undefined;
 export function warmDecisions(): Promise<void> {
-  warmed ??= askDecisions("hi", [{ type: "predicate", name: "warm", instructions: "Is this a greeting?" }], { timeoutMs: 5000 })
+  // outside any request's recorder: opening the connection is the server's cost, not the first user's
+  warmed ??= auditStore
+    .exit(() => askDecisions("hi", [{ type: "predicate", name: "warm", instructions: "Is this a greeting?" }], { timeoutMs: 5000 }))
     .then(() => undefined)
     .catch(() => {
       warmed = undefined;

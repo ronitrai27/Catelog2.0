@@ -30,6 +30,7 @@ import { ChefBlocks, ThinkingMatrix, type Block } from "./chef-blocks";
 import { PixelStatus, type ChefPhase } from "./chef-pixel-status";
 import { TraceScope, useTraceOpen } from "./trace-state";
 import { ChefMarkdown } from "./chef-markdown";
+import { fmtTokens, newMeter, type TokenMeter, type TurnTokens } from "./chef-token-meter";
 import { Tip } from "./tip";
 import { RunDoneActions, RunProposalCard, type HitlAnswer, type ProposalView } from "./chef-run-card";
 import { api } from "../../../../convex/_generated/api";
@@ -75,6 +76,10 @@ export function useChefChat(chatId: string | null) {
   const [local, setLocal] = useState<ChatMsg[]>([]);
   const [traces, setTraces] = useState<Record<string, Step[]>>({});
   const [blocks, setBlocks] = useState<Record<string, Block[]>>({});
+  /** Tokens used per turn, by user message id (server totals). */
+  const [tokens, setTokens] = useState<Record<string, TurnTokens>>({});
+  /** The running turn's counter, read by the live meter without re-rendering the chat. */
+  const meter = useRef<TokenMeter>(newMeter());
   const [busy, setBusy] = useState(false);
   /**
    * The last answer is shown but the chef is still saving this chat's thread: Send stays disabled (typing is fine) until
@@ -147,6 +152,7 @@ export function useChefChat(chatId: string | null) {
       setLocal([]);
       setTraces({});
       setBlocks({});
+      setTokens({});
       setErrors({});
       setHidden(new Set());
     }
@@ -156,19 +162,22 @@ export function useChefChat(chatId: string | null) {
   const savedTrace = useMemo(() => {
     const steps: Record<string, Step[]> = {};
     const bl: Record<string, Block[]> = {};
+    const used: Record<string, TurnTokens> = {};
     for (const m of saved ?? []) {
       const meta = (m as ChatMsg).meta;
       if (!meta) continue;
       try {
-        const parsed = JSON.parse(meta) as { steps?: Step[]; blocks?: Block[] };
+        const parsed = JSON.parse(meta) as { steps?: Step[]; blocks?: Block[]; tokens?: TurnTokens };
+        if (parsed.tokens?.total) used[m.id] = parsed.tokens;
         if (parsed.steps?.length) steps[m.id] = parsed.steps;
         if (parsed.blocks?.length) bl[m.id] = parsed.blocks;
       } catch {
         /* a trace cut at the size cap: skip it */
       }
     }
-    return { steps, blocks: bl };
+    return { steps, blocks: bl, tokens: used };
   }, [saved]);
+  const allTokens = useMemo(() => ({ ...savedTrace.tokens, ...tokens }), [savedTrace, tokens]);
   const allTraces = useMemo(() => ({ ...savedTrace.steps, ...traces }), [savedTrace, traces]);
   const allBlocks = useMemo(() => ({ ...savedTrace.blocks, ...blocks }), [savedTrace, blocks]);
 
@@ -260,6 +269,8 @@ export function useChefChat(chatId: string | null) {
           ],
     );
     setErrors(({ [id]: _cleared, ...rest }) => rest);
+    meter.current = newMeter();
+    setTokens(({ [id]: _old, ...rest }) => rest);
     setTraces((t) => ({
       ...t,
       // the server replaces this with the real time it took, then streams "Checking query" when the guard runs
@@ -403,6 +414,17 @@ export function useChefChat(chatId: string | null) {
           const data = /^data: (.*)$/m.exec(frame)?.[1];
           if (!event || !data) continue;
           const payload = JSON.parse(data);
+          if (event === "usage") {
+            const used = payload as TurnTokens;
+            meter.current.total = used.total;
+            meter.current.chars = 0; // the server figure now covers what was streamed
+            later(() => setTokens((t) => ({ ...t, [id]: used })));
+          }
+          if (event === "expected") {
+            meter.current.total = (payload as { total: number }).total;
+            meter.current.chars = 0;
+          }
+          if (event === "token" || event === "reasoning") meter.current.chars += (payload as { text: string }).text.length;
           if (event === "trace") setStep(payload as Step);
           if (event === "reasoning") {
             const { id: rid, text: chunkText } = payload as { id: string; text: string };
@@ -556,7 +578,7 @@ export function useChefChat(chatId: string | null) {
     [chatId, send],
   );
 
-  return { messages, traces: allTraces, blocks: allBlocks, errors, busy, saving, compaction, compactionSummary, send, stop, rewind, answer, retry, openProposal };
+  return { messages, traces: allTraces, blocks: allBlocks, tokens: allTokens, meter, errors, busy, saving, compaction, compactionSummary, send, stop, rewind, answer, retry, openProposal };
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -710,11 +732,14 @@ const iconBtn =
  */
 function ReplyFooter({
   m,
+  used,
   chatId,
   savedVote,
   onRewind,
 }: {
   m: ChatMsg;
+  /** Tokens this turn used. */
+  used?: TurnTokens;
   chatId?: string | null;
   savedVote?: "up" | "down";
   onRewind?: () => void;
@@ -738,6 +763,14 @@ function ReplyFooter({
     <MessageFooter className="mt-1 gap-1">
       {m.durationMs !== undefined && (
         <span className="mr-1 tabular-nums">{fmtSecs(m.durationMs)}</span>
+      )}
+      {m.durationMs !== undefined && used && (
+        <span
+          className="mr-1 tabular-nums"
+          title={`${used.input.toLocaleString()} input (${used.cached.toLocaleString()} cached) · ${used.output.toLocaleString()} output`}
+        >
+          · {fmtTokens(used.total)} tokens
+        </span>
       )}
       <CopyButton text={m.text} />
       {onRewind && (
@@ -805,6 +838,7 @@ export function ChefMessages({
   messages,
   traces,
   blocks,
+  tokens,
   busy,
   errors,
   compaction,
@@ -824,6 +858,7 @@ export function ChefMessages({
   messages: ChatMsg[];
   traces: Record<string, Step[]>;
   blocks: Record<string, Block[]>;
+  tokens: Record<string, TurnTokens>;
   busy: boolean;
   /** Failed turns by user message id. */
   errors: Record<string, { message: string; detail?: string }>;
@@ -919,6 +954,7 @@ export function ChefMessages({
               {m.kind !== "run_done" && !(busy && m.id === last?.id && m.durationMs === undefined) && (
                 <ReplyFooter
                   m={m}
+                  used={tokens[askedBy.get(m.id)?.id ?? ""]}
                   chatId={chatId}
                   savedVote={votes?.[m.id]}
                   onRewind={

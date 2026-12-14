@@ -12,6 +12,7 @@ import { getChefGraph } from "@/chef/graph";
 import { REFUSAL_TEXT, guardHistory, refusalFor, runClassifiers } from "@/chef/guard/node";
 import { regexGuard } from "@/chef/guard/regex";
 import { maybeCompact, waitForCompaction } from "@/chef/context/compact";
+import { auditStore, Recorder, recordEvent, type TurnTokens } from "@/chef/audit/recorder";
 import { FAILED_NOTE, saveStoppedTurn, STOPPED_NOTE } from "@/chef/stop";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
 import { CFG } from "@/chef/config";
@@ -69,7 +70,7 @@ function publicDetail(v: unknown): unknown {
 
 type TraceStep = { id: string; label: string; status: "running" | "done" | "error"; durationMs?: number; detail?: unknown };
 /** Everything the browser was shown for this turn, saved with the user's message so a reload shows it again. */
-type TurnLog = { steps: TraceStep[]; blocks: Record<string, unknown>[] };
+type TurnLog = { steps: TraceStep[]; blocks: Record<string, unknown>[]; tokens?: TurnTokens };
 
 /** Applies one live event to the turn log, the same way the browser does. */
 function record(log: TurnLog, event: string, data: Record<string, unknown>) {
@@ -133,7 +134,22 @@ function instantParts(content: unknown): { text: string; reasoning: string } {
   return { text, reasoning };
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ chatId: string }> }) {
+type RouteContext = { params: Promise<{ chatId: string }> };
+
+/** Every request gets a recorder for the audit and token tables; writing happens after the response. */
+export async function POST(req: Request, context: RouteContext) {
+  const audit = new Recorder();
+  return auditStore.run(audit, async () => {
+    const res = await handle(req, context, audit);
+    if (!audit.deferred) {
+      if (res.status >= 400) audit.event("rejected", { status: res.status });
+      after(() => audit.flush());
+    }
+    return res;
+  });
+}
+
+async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
   const t0 = performance.now();
   const ms = () => Math.round(performance.now() - t0);
   const { chatId } = await params;
@@ -156,6 +172,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   timing.add("🔐", "auth", tAuth, 1);
   if (!gate.ok) return gate.response;
   const { token, userId, testing } = gate;
+  audit.userId = userId;
+  audit.chatId = chatId;
+  audit.turnId = messageId;
+  recordEvent("request", {
+    kind: isResume ? "approval_answer" : isRewind ? "rewind" : "message",
+    ...(rawText ? { text: rawText } : {}),
+    ...("rewind" in body ? { removedFrom: body.rewind.messageId } : {}),
+  });
   const threadId = `${userId}:${chatId}`;
   const threadConfig = { configurable: { thread_id: threadId } };
   if (isTurnSaving(threadId)) return turnBusy(); // early out: nothing below has run yet
@@ -198,6 +222,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
     const regexMs = Math.round((performance.now() - tRegex) * 100) / 100;
     if (!v.ok) {
       console.log(`🛡️ ${chatId.slice(0, 8)} ⛔ BLOCK regex:${v.reason} │ ${regexMs}ms`);
+      recordEvent("guard", { blocked: true, reason: `regex:${v.reason}` });
       const now = Date.now();
       const refusalId = crypto.randomUUID();
       const check: TraceStep = {
@@ -312,6 +337,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         runIds: status === "approved" ? r.runIds : [],
         ...(r.decision === "failed" && status === "denied" ? { reason: r.reason ?? "the run could not be started" } : {}),
       };
+      recordEvent("approval", { proposalId: r.proposalId, asked: r.decision, result: resume.decision, runIds: resume.runIds });
       // approved too late: give the holds the browser just made straight back
       if (r.decision === "approved" && status !== "approved") {
         await Promise.all(r.runIds.map((id) => convex.mutation(api.runs.cancelAwaiting, { runId: id as Id<"runs"> }).catch(() => {})));
@@ -356,6 +382,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   let paragraphBreak = false;
   let replied = false;
   let stopped = false;
+  // for the audit record of this turn
+  let answerText = "";
+  let failure = "";
+  let route = "";
   /** Resolves when the graph has fully finished (the response can end earlier, at the final answer). */
   let turnFinished!: () => void;
   const turnDone = new Promise<void>((r) => (turnFinished = r));
@@ -373,6 +403,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           closed = true; // the browser went away (Stop or closed tab)
         }
       };
+
+      // the running token count: sent after each model call, and saved with the trace so a reload shows it
+      audit.onTokens = (t) => {
+        log.tokens = t;
+        send("usage", t);
+      };
+      if (audit.tokens.total) audit.onTokens(audit.tokens); // the guard may have answered before the stream opened
+      audit.onExpected = (total) => send("expected", { total }); // a call just went out: counted at once, estimated
 
       // per-turn path state (the instant model races the guard; its tokens are held until the verdict)
       let path = "pending" as "pending" | "instant" | "dropped";
@@ -398,6 +436,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       const finalReply = (reply: string) => {
         if (!reply || replied) return;
         replied = true;
+        answerText = reply;
         tAnswerAt = ms();
         const replyMs = ms();
         send("message", { id: replyId, role: "assistant", kind: "text", text: reply, durationMs: replyMs, createdAt: Date.now() });
@@ -419,6 +458,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         notify: (event, data) => send(event, data),
         // the agent's live events: guard verdict, model, reasoning, tool queue, cards, answer tokens
         emit: (e: HeavyEvent) => {
+          if (e.t === "tool" && (e.status === "done" || e.status === "error")) {
+            // another agent's output is the buyer's private data: only its size is kept
+            const privateOutput = e.name === "get_run_results" || e.name === "pipeline_results";
+            audit.event("tool", { name: e.name, status: e.status, args: e.args, attempts: e.attempt, ms: e.durationMs, output: privateOutput ? `[run output, ${e.output?.length ?? 0} chars]` : e.output?.slice(0, 1000) });
+          }
+          if (e.t === "proposal") audit.event("proposal", { proposalId: e.proposalId, agents: e.agentNames, credits: e.totalCredits });
+          if (e.t === "mode") audit.event("mode", { from: e.from, to: e.mode });
           if (e.t === "guard") return onGuard(e);
           if (e.t === "agent_model") return; // the model name never goes to the browser; the UI shows reasoning and the tool queue
           if (e.t === "answer") return onAnswer(e.text);
@@ -474,6 +520,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           detail: publicDetail({ regex: { blocked: false }, ...e.detail }),
         });
         tStage = ms();
+        route = e.modelKind;
+        audit.event("guard", { blocked: e.blocked, reason: e.reason, route: e.modelKind, hardened: e.hardened, ms: e.ms, detail: e.detail });
         if (e.blocked) {
           // Refused: the fixed reply goes to the browser and to Convex immediately; the held draft is discarded.
           path = "dropped";
@@ -482,6 +530,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
           heldThinking = "";
           const refusalId = crypto.randomUUID();
           const refusal = refusalFor(e.reason);
+          answerText = refusal;
           send("message", { id: refusalId, role: "assistant", kind: "refusal", text: refusal, durationMs: ms(), createdAt: Date.now() });
           outbox.push({ messageId: refusalId, role: "assistant", kind: "refusal", text: refusal, durationMs: ms(), createdAt: Date.now() });
         } else if (e.modelKind === "instant") {
@@ -515,6 +564,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       const sendHitl = (update: { messages?: Array<{ type?: string; content?: unknown }> }) => {
         const reply = update.messages?.filter((m) => m.type === "ai").at(-1)?.content;
         if (typeof reply !== "string" || !reply) return;
+        answerText = reply;
         const id = crypto.randomUUID();
         const at = Date.now();
         send("message", { id, role: "assistant", kind: "text", text: reply, createdAt: at });
@@ -635,6 +685,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         } else {
           console.error(`[chef] chat=${chatId} turn failed after ${ms()}ms:`, e);
           const f = friendlyError(e);
+          failure = `${f.code}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
           send("error", { message: f.message, code: f.code, detail: f.detail });
           // the answer may already be on screen: then it is kept as it is, without a note
           await keepUnfinishedTurn(replied ? "" : FAILED_NOTE);
@@ -648,6 +699,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
         // 🪫 how long the graph kept saving after the answer was shown: this is how long Send stays disabled
         if (tAnswerAt) timing.add("🪫", "save-tail", ms() - tAnswerAt, 5);
         timing.print(`⏱️ ${(ms() / 1000).toFixed(1)}s${stopped ? " ⏹️" : refused ? " ⛔" : ""}`);
+        audit.event("turn", {
+          status: stopped ? "stopped" : failure ? "failed" : refused ? "blocked" : "ok",
+          reply: answerText || partial,
+          ms: ms(),
+          ...(tFirstToken ? { firstTokenMs: tFirstToken } : {}),
+          ...(route ? { route } : {}),
+          mode: store.mode ?? null,
+          ...(failure ? { error: failure } : {}),
+        });
+        audit.onTokens = undefined;
+        audit.onExpected = undefined;
         settle(log, stopped);
         endResponse();
         turnFinished();
@@ -656,8 +718,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
   });
 
   // After the response: flush the chat copy, save this turn's trace with the user's message, then compact if due.
+  audit.deferred = true;
   after(async () => {
     await turnDone; // the response may have ended at the final answer, before the graph finished
+    const audited = audit.flush(); // runs beside the rest; awaited at the end
     await timing.span("💾", "save", () => outbox.idle(), 5);
     if (!testing && !isResume && (log.steps.length || log.blocks.length)) {
       let meta = JSON.stringify(log);
@@ -672,8 +736,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ chatId:
       5);
     }
     try {
-      if (!isResume) await timing.span("🧹", "compact-check", () => maybeCompact(graph, threadConfig, chatId), 5);
+      if (!isResume) await timing.span("🧹", "compact-check", () => auditStore.run(audit, () => maybeCompact(graph, threadConfig, chatId)), 5);
     } finally {
+      await audited;
+      await audit.flush(); // what compaction added
       await timing.span("📡", "flush", () => flushTraces(), 5); // the traces of this turn leave the server before the instance can be frozen
       timing.print("🌙 after");
     }

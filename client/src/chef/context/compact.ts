@@ -2,6 +2,7 @@ import { type BaseMessage, RemoveMessage } from "@langchain/core/messages";
 import { getRedis } from "@/lib/redis/client";
 import type { ChefGraph } from "../graph";
 import { CFG } from "../config";
+import { apiUsage, recordCall, recordEvent } from "../audit/recorder";
 
 /**
  * Background context compaction. Every N turns (CHEF_COMPACT_EVERY, default 10), or sooner when the history is large
@@ -155,6 +156,7 @@ function format(c: Compacted): { text: string; points: number } {
 async function summarize(previous: string, transcript: string): Promise<{ text: string; points: number }> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error("GROQ_API_KEY not set");
+  const tCall = Date.now();
   const res = await fetch(GROQ_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -170,8 +172,14 @@ async function summarize(previous: string, transcript: string): Promise<{ text: 
     }),
     signal: AbortSignal.timeout(CFG.summarizeTimeoutMs),
   });
-  if (!res.ok) throw new Error(`Groq HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const audit = (status: "ok" | "error", usage?: unknown, error?: string) =>
+    recordCall({ purpose: "summary", provider: "groq", model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b", latencyMs: Date.now() - tCall, status, usage: apiUsage(usage), sentChars: transcript.length, error });
+  if (!res.ok) {
+    audit("error", undefined, `HTTP ${res.status}`);
+    throw new Error(`Groq HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  }
+  const json = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
+  audit("ok", json.usage);
   const content = json.choices?.[0]?.message?.content ?? "";
   let parsed: Compacted;
   try {
@@ -237,6 +245,7 @@ async function compact(graph: ChefGraph, config: Config, chatId: string): Promis
       },
       "hitl",
     );
+    recordEvent("compaction", { removedMessages: old.length, summary: result.text });
     console.log(
       `🧹 ${chatId.slice(0, 8)} ✅ done ${Date.now() - started}ms │ ${result.points} points · removed ${old.length} msgs · ${transcript.length} → ${result.text.length} chars`,
     );

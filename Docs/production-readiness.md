@@ -2,6 +2,12 @@
 
 2026-12-14. Scope: the Chef agent (chat route, graph, tools, search). Branch `fix/chef-reliability`.
 
+## Round 1 done (2026-12-14)
+
+Token counting and the audit table are built: `chef_llm_usage` and `chef_audit` in Postgres, both append-only, written after the reply (`client/src/chef/audit/`). Sections 3 and 7 below describe the code before this.
+
+Not captured yet: the Run button click (it goes straight to Convex), search-bar embeddings, the tag-suggestion route. Rows can be lost if a server dies right after replying, or the database stays down.
+
 ## Verdict
 
 **Not production ready.** The agent works, but we cannot see what it costs, cannot prove how accurate it is, have no trustworthy audit, and have never load tested it.

@@ -15,6 +15,7 @@ import { chefRequest, toolSignal, type ChefRequest, type HeavyEvent } from "../t
 import { parseSelection } from "../tools/selection";
 import { stripUntrustedTags } from "../tools/untrusted";
 import { CFG } from "../config";
+import { auditStore, langchainUsage, recordCall } from "../audit/recorder";
 import { recentWindow, trimOldToolResults } from "../context/window";
 
 /**
@@ -592,9 +593,23 @@ const streamingModel = createMiddleware({
       let full: AIMessageChunk | undefined;
       let callArgs = "";
       let planSent = 0;
+      const tCall = performance.now();
+      const sentChars = input.reduce((n, m) => n + textOf(m).length, 0);
+      const audit = (status: "ok" | "error" | "aborted", error?: string) =>
+        recordCall({
+          purpose: "agent",
+          provider: "openai",
+          model: chefModelId(tier),
+          latencyMs: performance.now() - tCall,
+          status,
+          usage: langchainUsage(full?.usage_metadata),
+          sentChars,
+          error,
+        });
       try {
         const model = heavyModel(tier === "instant" ? !store?.turn.noReasoning : useReasoning, tier).bindTools(tools);
         const tReq = performance.now();
+        auditStore.getStore()?.expect(sentChars);
         const stream = await model.stream(input, { signal: store?.signal });
         let gotFirst = false;
         for await (const chunk of stream) {
@@ -627,9 +642,14 @@ const streamingModel = createMiddleware({
             emit({ t: "token", text: p.text });
           }
         }
+        audit("ok");
       } catch (e) {
-        if (store?.signal?.aborted) throw e;
+        if (store?.signal?.aborted) {
+          audit("aborted");
+          throw e;
+        }
         const why = e instanceof Error ? e.message : String(e);
+        audit("error", why);
         console.error(`[chef:agent] chat=${store?.chatId} step=${step} model=${chefModelId(tier)} failed:`, why);
         if (store) (store.turn.modelErrors ??= []).push(`${chefModelId(tier)}: ${why.slice(0, 300)}`);
         if (tier === "instant" && !full && store) {
