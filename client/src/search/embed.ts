@@ -1,4 +1,5 @@
 import { OpenAIEmbeddings } from "@langchain/openai";
+import { recordCall } from "@/chef/audit/recorder";
 import { EMBED_DIMS } from "./db";
 
 let client: OpenAIEmbeddings | undefined;
@@ -30,11 +31,16 @@ export async function embedQuery(q: string, timeoutMs = QUERY_TIMEOUT_MS): Promi
     cache.set(key, hit);
     return hit;
   }
+  const started = Date.now();
+  // counted only inside a chef turn (outside one there is no recorder); the API reports no usage, so it is estimated
+  const audit = (status: "ok" | "error" | "aborted") =>
+    recordCall({ purpose: "embedding", provider: "openai", model: "text-embedding-3-small", latencyMs: Date.now() - started, status, sentChars: key.length });
   try {
     const v = await Promise.race<number[] | null>([
       embeddings().embedQuery(key),
       new Promise<null>((r) => setTimeout(() => r(null), timeoutMs)),
     ]);
+    audit(v ? "ok" : "aborted");
     if (!v) {
       console.error(`[search] query embedding timed out after ${timeoutMs}ms`);
       return null;
@@ -43,6 +49,7 @@ export async function embedQuery(q: string, timeoutMs = QUERY_TIMEOUT_MS): Promi
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
     return v;
   } catch (e) {
+    audit("error");
     console.error("[search] query embedding failed:", e instanceof Error ? e.message : e);
     return null;
   }

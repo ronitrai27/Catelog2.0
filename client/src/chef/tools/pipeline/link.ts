@@ -2,6 +2,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Link, LinkRequest, PipelineView } from "../../../../convex/lib/pipelineOps";
 import type { ChefRequest } from "../context";
 import { pid } from "./shared";
+import { apiUsage, recordCall } from "../../audit/recorder";
 
 /**
  * The second layer of pipeline wiring. The rules (convex/lib/pipelineIO) connect what cannot be wrong; agents name
@@ -63,6 +64,10 @@ export async function askModel(m: LinkModel, r: LinkRequest, signal?: AbortSigna
   const key = m.keyEnv.map((k) => process.env[k]).find(Boolean);
   if (!key) throw new Error(`${m.keyEnv[0]} is not set`);
   const timeout = AbortSignal.timeout(m.timeoutMs);
+  const tCall = Date.now();
+  const audit = (status: "ok" | "error" | "aborted", usage?: unknown) =>
+    recordCall({ purpose: "link", provider: m.url.includes("groq") ? "groq" : "openai", model: m.model, latencyMs: Date.now() - tCall, status, usage: apiUsage(usage), sentChars: sent() });
+  const sent = () => prompt(r).length + SYSTEM.length;
   const res = await fetch(m.url, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -76,9 +81,16 @@ export async function askModel(m: LinkModel, r: LinkRequest, signal?: AbortSigna
       ],
     }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  }).catch((e) => {
+    audit("aborted"); // timed out or stopped: the request had gone out
+    throw e;
   });
-  if (!res.ok) throw new Error(`${m.model} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  if (!res.ok) {
+    audit("error");
+    throw new Error(`${m.model} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
+  audit("ok", data.usage);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "") as { links: { input: string; source: string }[] };
   return parsed.links.filter((l) => l.source !== NONE).map((l) => ({ stepId: r.stepId, input: l.input, source: l.source }));
 }

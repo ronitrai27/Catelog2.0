@@ -5,7 +5,8 @@
   "scripts": {
     "chef:migrate": "tsx --env-file=.env.local src/chef/migrate.mts",
     "pipeline:test": "tsx --test convex/lib/pipelineIO.test.ts convex/lib/pipelineOps.test.ts convex/lib/pipelineMatch.test.ts convex/chatRuns.test.ts",
-    "chef:test": "tsx --test src/chef/guard/router.test.ts src/chef/mode.test.ts src/chef/skills/skills.test.ts src/chef/fixes.test.ts src/chef/steps.test.ts",
+    "chef:test": "tsx --test src/chef/guard/router.test.ts src/chef/mode.test.ts src/chef/skills/skills.test.ts src/chef/fixes.test.ts src/chef/steps.test.ts src/chef/audit/audit.test.ts src/chef/session.test.ts",
+    "chef:test-audit": "tsx --env-file=.env.local --test src/chef/audit/db.live.test.ts",
     "chef:test-mode": "tsx --env-file=.env.local --test src/chef/guard/mode.live.test.ts",
     "chef:test-guard": "tsx --env-file=.env.local --test src/chef/guard/guard.live.test.ts",
     "chef:ping": "tsx --env-file=.env.local src/chef/ping.mts",

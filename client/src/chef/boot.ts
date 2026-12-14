@@ -4,6 +4,7 @@ import { getRedis } from "@/lib/redis/client";
 import { getChefGraphInfo } from "./graph";
 import { decisionsKey, warmDecisions } from "./guard/decisions";
 import { CFG } from "./config";
+import { loadSessionKeys } from "./session";
 
 type Check = { name: string; status: "ok" | "warn" | "fail"; detail: string; ms?: number };
 
@@ -38,6 +39,11 @@ async function run(): Promise<void> {
 
   // 2. everything else in parallel
   const others = await Promise.all([
+    timed("session keys", async () => {
+      // fetched now, so the first user's sign-in check does not wait for them
+      await loadSessionKeys();
+      return { detail: "public keys for checking sign-ins loaded" };
+    }),
     timed("decisions warm-up", async () => {
       // opens the TLS connection now, so the first user's guard call does not pay the ~1.4s handshake
       if (!decisionsKey()) return { status: "warn", detail: "skipped: no OpenAI key" };

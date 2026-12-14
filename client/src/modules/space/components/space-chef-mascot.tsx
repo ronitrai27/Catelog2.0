@@ -423,6 +423,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
               messages={chat.messages}
               traces={chat.traces}
               blocks={chat.blocks}
+              tokens={chat.tokens}
               busy={chat.busy}
               errors={chat.errors}
               compaction={chat.compaction}
@@ -442,6 +443,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
           busy={chat.busy}
           saving={chat.saving}
           onStop={chat.stop}
+          meter={chat.meter}
           prefill={prefill}
           wide={split}
           phase={chefPhase(chat.messages, chat.blocks, chat.busy)}
