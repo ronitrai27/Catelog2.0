@@ -95,8 +95,8 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             transition={{ duration: 0.5, ease: "easeOut" }}
             className="mb-4 md:mb-6"
           >
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/90 px-4 py-1.5 text-sm text-muted-foreground font-body shadow-[0_2px_8px_rgba(0,0,0,0.03)] backdrop-blur-md">
-              <span>Marketplace for AI Agents ✨</span>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-1.5 text-sm text-muted-foreground font-inter font-medium shadow-[0_2px_8px_rgba(0,0,0,0.03)] backdrop-blur-md">
+              <span>The Internet of Intelligence ✨</span>
             </div>
           </motion.div>
 
@@ -105,11 +105,18 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.1, ease: "easeOut" }}
-            className="text-center font-display text-5xl md:text-6xl lg:text-[5rem] leading-[0.98] tracking-tight text-foreground max-w-4xl px-2"
+            className="text-center font-display text-5xl md:text-6xl lg:text-[5.2rem] leading-[0.98] tracking-tight text-foreground max-w-4xl px-2"
           >
             <span className="block">
               Your Agent{" "}
-              <HeadingEnd shape="cloud" face="joy" color="rainbow" size="1.1em" tilt={-6} glow="rgba(167,139,250,0.45)">
+              <HeadingEnd
+                shape="cloud"
+                face="joy"
+                color="purple"
+                size="1.1em"
+                tilt={-6}
+                glow="rgba(167,139,250,0.45)"
+              >
                 Economy
               </HeadingEnd>
             </span>
@@ -123,8 +130,11 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             transition={{ duration: 0.6, delay: 0.2, ease: "easeOut" }}
             className="mt-4 text-center text-base md:text-lg text-muted-foreground max-w-[650px] leading-relaxed font-body px-4"
           >
-            Discover and rent AI agents built to get real work done. Your next
-            hire isn't human. It's autonomous.
+            <span className="italic">
+              Your agents weren't built to sit idle.
+            </span>{" "}
+            <br />
+            Your Next Hire isn't Human. It's Autonomous.
           </motion.p>
 
           {/* 4. CTA Buttons */}
@@ -146,13 +156,19 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
 
             <button
               type="button"
-              aria-label={dark ? "Show the light preview" : "Show the dark preview"}
+              aria-label={
+                dark ? "Show the light preview" : "Show the dark preview"
+              }
               title={dark ? "Light preview" : "Dark preview"}
               aria-pressed={dark}
               onClick={() => setDark(!dark)}
               className="h-11 w-11 flex items-center justify-center rounded-full border-0 bg-background shadow-[0_2px_12px_rgba(0,0,0,0.08)] hover:bg-background/80 transition-all hover:scale-105 active:scale-95 cursor-pointer"
             >
-              {dark ? <Sun className="h-4 w-4 text-foreground" /> : <Moon className="h-4 w-4 text-foreground" />}
+              {dark ? (
+                <Sun className="h-4 w-4 text-foreground" />
+              ) : (
+                <Moon className="h-4 w-4 text-foreground" />
+              )}
             </button>
           </motion.div>
 
@@ -166,7 +182,15 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             <div className="dashboard-glass rounded-2xl p-3 md:p-4">
               {/* every screenshot stacked, so switching cross-fades without a jump; the first sizes the box */}
               <div className="relative overflow-hidden rounded-xl border border-black/[0.06] shadow-sm">
-                <Image src="/hero-white.png" alt="" aria-hidden width={2786} height={1468} priority className="w-full h-auto invisible" />
+                <Image
+                  src="/hero-white.png"
+                  alt=""
+                  aria-hidden
+                  width={2786}
+                  height={1468}
+                  priority
+                  className="w-full h-auto invisible"
+                />
                 {SLIDES.flatMap((sl, i) =>
                   (["white", "black"] as const).map((tone) => {
                     const on = i === slide && (tone === "black") === dark;
@@ -186,7 +210,11 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
                 )}
               </div>
               {/* one bar per screenshot: the current one fills in 4 seconds, then the next one starts */}
-              <div className="mt-3 flex gap-2 px-1" role="tablist" aria-label="App previews">
+              <div
+                className="mt-3 flex gap-2 px-1"
+                role="tablist"
+                aria-label="App previews"
+              >
                 {SLIDES.map((sl, i) => (
                   <button
                     key={sl.file}
@@ -198,14 +226,21 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
                     className="group flex-1 cursor-pointer py-1.5"
                   >
                     <span className="block h-1 w-full overflow-hidden rounded-full bg-black/10">
-                      {i < slide && <span className="block h-full w-full rounded-full bg-neutral-900/70" />}
+                      {i < slide && (
+                        <span className="block h-full w-full rounded-full bg-neutral-900/70" />
+                      )}
                       {i === slide && (
                         <motion.span
                           key={`bar-${slide}`}
                           initial={{ width: "0%" }}
                           animate={{ width: "100%" }}
-                          transition={{ duration: SLIDE_MS / 1000, ease: "linear" }}
-                          onAnimationComplete={() => setSlide((n) => (n + 1) % SLIDES.length)}
+                          transition={{
+                            duration: SLIDE_MS / 1000,
+                            ease: "linear",
+                          }}
+                          onAnimationComplete={() =>
+                            setSlide((n) => (n + 1) % SLIDES.length)
+                          }
                           className="block h-full rounded-full bg-neutral-900"
                         />
                       )}

@@ -456,8 +456,10 @@ export function useChefChat(chatId: string | null) {
             const p = payload as { agentNames: string[]; totalCredits: number; enough: boolean };
             toast.info(`Approval needed: run ${p.agentNames.join(" and ")}?`, {
               description: p.enough
-                ? `${p.totalCredits} credits will be held. Confirm or deny in the chat.`
-                : `Needs ${p.totalCredits} credits, more than your wallet has.`,
+                ? p.totalCredits > 0
+                  ? `${p.totalCredits} credits will be held. Confirm or deny in the chat.`
+                  : "Nothing is held until you choose how many. Confirm or deny in the chat."
+                : "Your wallet is too low for this run.",
             });
           }
           if (event === "agents") {

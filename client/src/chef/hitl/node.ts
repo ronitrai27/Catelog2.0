@@ -7,7 +7,8 @@ export function hitlReply(d: HitlDecision, names: string[], credits: number): st
   const who = names.join(" and ");
   if (d.decision === "approved") {
     return (
-      `Approved. ${credits} credits are held for ${who}. Fill in the input above and press Run: I'll send it to the marketplace ` +
+      `Approved. ${credits > 0 ? `${credits} credits are held now.` : `Nothing is held yet: the price is set by how many you ask for.`} ` +
+      `Fill in the input for ${who} above and press Run: I'll send it to the marketplace ` +
       `and open the live run in the side sheet. ${names.length > 1 ? "They run" : "It runs"} in the background, so keep asking me anything; ` +
       "I'll post here as soon as the output is ready."
     );

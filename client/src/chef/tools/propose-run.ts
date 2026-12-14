@@ -21,7 +21,12 @@ export const ProposeRunArgs = z.object({
 
 export type Proposal = {
   proposalId: string;
-  agents: { name: string; holdCredits: number; tiered: boolean }[];
+  agents: {
+    name: string;
+    holdCredits: number;
+    tiered: boolean;
+    perUnit: { label: string; unitCredits: number; maxUnits?: number } | null;
+  }[];
   totalCredits: number;
   available: number;
   enough: boolean;
@@ -34,7 +39,7 @@ const fail = (text: string): ProposeRunResult => ({ ok: false, text });
 
 /**
  * The propose_run tool. It never runs, holds or charges anything: it resolves the agents, has Convex price them
- * (highest tier for tiered plans) against the wallet, and stores an approval card. The graph then pauses (HITL)
+ * (highest tier for tiered plans, the minimum charge for per-unit ones) against the wallet, and stores an approval card. The graph then pauses (HITL)
  * until the human approves or denies. Never throws.
  *
  * `proposalId` is derived from the tool call by the agent runtime, so a retry after a slow first attempt reuses it.
@@ -70,20 +75,28 @@ export async function proposeRun(rawArgs: unknown, proposalIdOverride?: string):
     const res = await req.convex.mutation(api.chatRuns.propose, { chatId: req.chatId, proposalId, agentIds: ids });
     if (!res.ok) return fail(`Nothing was proposed. ${res.problems.join(" ")} Tell the user plainly.`);
 
+    // Per-unit agents hold nothing on approval, so they are left out of what is "held"
+    const heldNow = res.agents.reduce((s, a) => s + (a.perUnit ? 0 : a.holdCredits), 0);
     const proposal: Proposal = {
       proposalId,
       agents: res.agents,
-      totalCredits: res.totalCredits,
+      totalCredits: heldNow,
       available: res.available,
       enough: res.enough,
       expiresAt: res.expiresAt,
     };
-    const list = res.agents.map((a) => `${a.name} (holds ${a.holdCredits} credits${a.tiered ? ", highest tier" : ""})`).join(", ");
+    const list = res.agents
+      .map((a) =>
+        a.perUnit
+          ? `${a.name} (${a.perUnit.unitCredits} credits per ${a.perUnit.label}; nothing is held until the user enters how many)`
+          : `${a.name} (holds ${a.holdCredits} credits${a.tiered ? ", highest tier" : ""})`,
+      )
+      .join(", ");
     return {
       ok: true,
       proposal,
       text:
-        `Approval card shown for ${list}; total hold ${res.totalCredits} credits, wallet has ${res.available}.` +
+        `Approval card shown for ${list}; held on approval ${heldNow} credits, wallet has ${res.available}.` +
         (res.problems.length ? ` Note: ${res.problems.join(" ")}` : "") +
         " Waiting for the user to approve or deny.",
     };

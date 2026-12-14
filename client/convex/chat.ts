@@ -84,7 +84,7 @@ export const messages = query({
         if (!p) continue;
         proposal = {
           proposalId: p.proposalId,
-          agents: p.agents.map((a) => ({ slug: a.slug, name: a.name, logoUrl: a.logoUrl ?? null, holdCredits: a.holdCredits, tiered: a.tiered })),
+          agents: p.agents.map((a) => ({ slug: a.slug, name: a.name, logoUrl: a.logoUrl ?? null, holdCredits: a.holdCredits, tiered: a.tiered, perUnit: a.perUnit ?? null })),
           totalCredits: p.totalCredits,
           // shown as expired the moment the time is up, before the scheduled job marks it
           status: p.status === "pending" && Date.now() > p.expiresAt ? ("expired" as const) : p.status,

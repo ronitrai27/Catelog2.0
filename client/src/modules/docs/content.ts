@@ -470,6 +470,7 @@ The server uses streamable HTTP and asks you to sign in to Catelog with OAuth th
 | \`get_wallet_info\` | Your credit balance |
 | \`get_skills\`, \`skill_details\` | Find skills and how to install them |
 | \`view_pipeline\` | Your saved pipelines |
+| \`catelog_usage\` | How Catelog works and how to publish on it |
 
 ## The flow
 

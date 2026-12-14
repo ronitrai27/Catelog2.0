@@ -1,3 +1,6 @@
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable } from "node:stream";
 import { Context } from "@temporalio/activity";
 import { getRunContext, rememberSigningKey, reportComplete, reportEvents, reportStatus, type RunContext } from "./convex";
 import { checkAgainstSchema } from "./schema";
@@ -140,6 +143,29 @@ async function pollTask(baseUrl: string, runId: string, signal: AbortSignal, fee
   throw signal.reason ?? new Error("aborted");
 }
 
+/**
+ * The POST that runs an agent. Not `fetch`: it gives up by itself after 5 minutes without headers or data, which
+ * would cut a run short of the agent's own timeout. Here only `signal` (the agent's limit) ends it. Never follows redirects.
+ */
+export function longPost(url: URL, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const options = { method: "POST", agent: false as const, signal, headers: { ...headers, "Content-Length": String(Buffer.byteLength(body)) } };
+    const req = send(url, options, (res) => {
+      const status = res.statusCode ?? 502;
+      const received = new Headers();
+      for (const [name, value] of Object.entries(res.headers)) {
+        if (value !== undefined) received.set(name, Array.isArray(value) ? value.join(", ") : value);
+      }
+      const empty = status === 204 || status === 205 || status === 304;
+      if (empty) res.resume();
+      resolve(new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers: received }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
 async function callAgent(
   ctx: RunContext,
   runId: string,
@@ -151,17 +177,16 @@ async function callAgent(
 ): Promise<Outcome> {
   const url = new URL(`${ctx.baseUrl}/execute`);
   const body = JSON.stringify({ run_id: runId, input, deadline_ms: Date.now() + ctx.timeoutSeconds * 1000 });
-  const res = await fetch(url, {
-    method: "POST",
-    redirect: "manual",
-    signal,
-    body,
-    headers: {
+  const res = await longPost(
+    url,
+    {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
       ...signRequest({ method: "POST", path: url.pathname, body, runId, secret }),
     },
-  });
+    body,
+    signal,
+  );
   onActivity();
 
   if ((res.headers.get("content-type") ?? "").includes("text/event-stream") && res.body) {
@@ -175,13 +200,12 @@ async function callAgent(
 
 /** n8n agents: one JSON POST to the webhook with the creator's X-Marketplace-Key. The answer is the JSON it responds with. */
 async function callN8n(ctx: RunContext, input: unknown, authKey: string, signal: AbortSignal): Promise<Outcome> {
-  const res = await fetch(ctx.baseUrl, {
-    method: "POST",
-    redirect: "manual",
+  const res = await longPost(
+    new URL(ctx.baseUrl),
+    { "Content-Type": "application/json", Accept: "application/json", "X-Marketplace-Key": authKey },
+    JSON.stringify(input),
     signal,
-    body: JSON.stringify(input),
-    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Marketplace-Key": authKey },
-  });
+  );
   const json = await res.json().catch(() => null);
   if (res.status === 401 || res.status === 403) {
     return { kind: "failed", code: "AGENT_AUTH_FAILED", message: "n8n did not accept the marketplace key. Nothing was charged." };

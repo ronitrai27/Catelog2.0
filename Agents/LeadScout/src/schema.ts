@@ -8,7 +8,7 @@ export const InputSchema = z.object({
     .describe("Company, business or market to find leads for, e.g. 'Razorpay', 'dental clinics', 'B2B SaaS for logistics'"),
   market: z.string().max(100).optional().describe("Market or industry focus (optional), e.g. 'fintech', 'D2C'"),
   region: z.string().max(80).optional().describe("Region or country (optional), e.g. 'India', 'US East Coast'"),
-  count: z.number().int().min(1).max(50).default(10).describe("How many leads you want. This demo always delivers 10."),
+  count: z.number().int().min(1).max(20).default(10).describe("How many leads you want (1 to 20). You pay per delivered lead."),
 });
 
 export const LeadSchema = z.object({

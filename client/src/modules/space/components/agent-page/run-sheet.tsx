@@ -40,6 +40,7 @@ import {
   initialValues,
   type FormValues,
 } from "./schema-form";
+import { useUnitTotal } from "./unit-total";
 
 /** Dark tabs in the light theme; the dark theme keeps its own look. */
 const TAB_TONE =
@@ -320,6 +321,8 @@ function RunBody({
     }
   }, [values, draftKey, fileNames]);
 
+  const total = useUnitTotal(run?.unitPlan, values, run?.agent.inputSchemaJson ?? "{}");
+
   const logRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     logRef.current?.scrollTo({
@@ -450,7 +453,7 @@ function RunBody({
           </span>
           {run.status === "awaiting_input" ? (
             <span className="tabular-nums">
-              Hold expires in {clock(run.createdAt + HOLD_TTL_MS - now)}
+              {run.holdStatus === "held" ? "Hold expires" : "Expires"} in {clock(run.createdAt + HOLD_TTL_MS - now)}
             </span>
           ) : (
             <span className="tabular-nums">
@@ -496,6 +499,7 @@ function RunBody({
                 setValues((v) => ({ ...(v ?? {}), [name]: value }))
               }
             />
+            {total.line}
             {sendError && <p className="text-xs text-red-600">{sendError}</p>}
           </section>
         ) : (
@@ -574,7 +578,7 @@ function RunBody({
             <Button variant="outline" onClick={cancel} disabled={sending}>
               {run.holdStatus === "held" ? "Cancel & release hold" : "Cancel"}
             </Button>
-            <Button onClick={send} disabled={sending || !values}>
+            <Button onClick={send} disabled={sending || !values || total.blocked}>
               {sending && <Spinner className="mr-1" />}
               Send
             </Button>

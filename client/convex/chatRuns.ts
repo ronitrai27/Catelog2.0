@@ -1,10 +1,11 @@
+import { unitPlanOf } from "./runs";
 import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
 import { escrowCredits, getCredits } from "./escrow";
-import { microsToCredits, runQuote, type PlanMicros } from "../src/lib/agent-display";
+import { microsToCredits, minHoldMicros, PLATFORM_FEE_RATE, runQuote, type PlanMicros } from "../src/lib/agent-display";
 
 /** A run proposal can be approved for this long; after that nothing can be held from it. */
 export const PROPOSAL_TTL_MS = 10 * 60_000;
@@ -54,8 +55,9 @@ export const propose = mutation({
         .order("desc")
         .first();
       const plan = (price?.plan as PlanMicros | undefined) ?? null;
-      // runQuote holds the highest tier for tiered plans and the max units for per-unit plans
-      const holdMicros = runQuote(plan).holdMicros;
+      // Tiered plans hold their highest tier. Per-unit plans hold nothing until the count is typed: only the minimum is checked
+      const perUnit = plan?.shape === "per_unit" ? plan : null;
+      const holdMicros = perUnit ? minHoldMicros(perUnit) : runQuote(plan).holdMicros;
       if (!holdMicros) {
         problems.push(`${agent.name} has no price set, so it cannot run yet.`);
         continue;
@@ -67,6 +69,15 @@ export const propose = mutation({
         logoUrl: agent.logoUrl ?? undefined,
         holdCredits: microsToCredits(holdMicros),
         tiered: plan?.shape === "tiered",
+        ...(perUnit
+          ? {
+              perUnit: {
+                label: perUnit.unitLabel,
+                unitCredits: microsToCredits(perUnit.pricePerUnitMicros * (1 + PLATFORM_FEE_RATE)),
+                ...(perUnit.maxUnitsPerRun !== undefined ? { maxUnits: perUnit.maxUnitsPerRun } : {}),
+              },
+            }
+          : {}),
       });
     }
     if (agents.length === 0) return { ok: false as const, problems };
@@ -106,7 +117,7 @@ export const propose = mutation({
     return {
       ok: true as const,
       problems,
-      agents: agents.map((a) => ({ name: a.name, holdCredits: a.holdCredits, tiered: a.tiered })),
+      agents: agents.map((a) => ({ name: a.name, holdCredits: a.holdCredits, tiered: a.tiered, perUnit: a.perUnit ?? null })),
       totalCredits,
       available: Math.max(0, available),
       enough: available >= totalCredits,
@@ -189,6 +200,8 @@ export const runCard = query({
       chargedCredits: run.chargedCredits ?? null,
       error: run.error ?? null,
       agent: { name: agent?.name ?? "Agent", slug: agent?.slug ?? "", logoUrl: agent?.logoUrl ?? null },
+      /** Set while a per-unit run still awaits its count, so the form can show the total. */
+      unitPlan: run.status === "awaiting_input" && run.holdStatus !== "held" ? await unitPlanOf(ctx, run.agentId) : null,
       /** Only while the input is still to be given: the chat renders the input form from it. */
       inputSchemaJson: run.status === "awaiting_input" ? (agent?.inputSchemaJson ?? "{}") : null,
       last: last ? { type: last.type, dataJson: last.dataJson.slice(0, 600), at: last.at } : null,

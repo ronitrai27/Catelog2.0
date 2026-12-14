@@ -7,7 +7,7 @@ import { escrowCredits, getCredits } from "./escrow";
 import { announcePipelineEnd } from "./chatRuns";
 import { callerOf, checkAgentLimits, latestPlan, timeoutFor } from "./runs";
 import { flattenSchema, missingInputs, resolveInput, type Mapping } from "./lib/pipelineIO";
-import { microsToCredits, runQuote } from "../src/lib/agent-display";
+import { microsToCredits, requestedUnits, runQuote, unitsProblem } from "../src/lib/agent-display";
 
 /**
  * Pipelines run on the server. `admit` holds the whole chain once and stores a frozen copy of the steps; the
@@ -197,6 +197,10 @@ export const openStep = internalMutation({
     }
     const inputJson = JSON.stringify(input);
     if (inputJson.length > MAX_INPUT_CHARS) return { kind: "failed", code: "INPUT_TOO_LARGE", message: `${label}: the input from the earlier step is too large.` };
+
+    const plan = await latestPlan(ctx, agent._id);
+    const problem = unitsProblem(plan, requestedUnits(plan, input, agent.inputSchemaJson));
+    if (problem) return { kind: "failed", code: "INVALID_INPUT", message: `${label}: ${problem}` };
 
     const timeoutSeconds = timeoutFor(agent);
     const limited = await checkAgentLimits(ctx, agent, timeoutSeconds);

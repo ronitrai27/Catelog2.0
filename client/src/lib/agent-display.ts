@@ -103,8 +103,60 @@ export interface RunQuote {
   holdIsMax: boolean;
 }
 
-/** Quote shown in the confirm dialog. The hold is the most the run can cost: agent price + 12% fee. */
-export function runQuote(plan?: PlanMicros | null): RunQuote {
+/**
+ * How many items this input asks a per-unit plan for: the input's count, else the input schema's default.
+ * Null for other plans, or when neither says.
+ */
+export function requestedUnits(plan: PlanMicros | null | undefined, input: unknown, inputSchemaJson?: string): number | null {
+  if (plan?.shape !== "per_unit") return null;
+  let value: unknown = input && typeof input === "object" ? (input as Record<string, unknown>)[plan.countKey] : undefined;
+  if ((value === undefined || value === null || value === "") && inputSchemaJson) {
+    try {
+      value = (JSON.parse(inputSchemaJson)?.properties?.[plan.countKey] as { default?: unknown } | undefined)?.default;
+    } catch {
+      value = undefined;
+    }
+  }
+  if (value === undefined || value === null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.floor(n) : null;
+}
+
+const plural = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
+
+/** Why a per-unit plan cannot run this many, or null when it can (or the count is unknown). */
+export function unitsProblem(plan: PlanMicros | null | undefined, units: number | null): string | null {
+  if (plan?.shape !== "per_unit" || units === null) return null;
+  if (units < 1) return `Ask for at least ${plural(1, plan.unitLabel)}.`;
+  if (plan.maxUnitsPerRun !== undefined && units > plan.maxUnitsPerRun) {
+    return `Ask for at most ${plural(plan.maxUnitsPerRun, plan.unitLabel)} per run.`;
+  }
+  return null;
+}
+
+/** The most items a balance (in credits) can pay for in one run. 0 when it cannot cover even the minimum charge. */
+export function affordableUnits(plan: PlanMicros, availableCredits: number): number {
+  if (plan.shape !== "per_unit") return 0;
+  const costs = (n: number) => microsToCredits(runQuote(plan, n).holdMicros ?? 0);
+  if (costs(1) > availableCredits) return 0;
+  let n = Math.floor((availableCredits * MICROS_PER_CREDIT) / withFee(plan.pricePerUnitMicros));
+  n = Math.max(1, Math.min(n, plan.maxUnitsPerRun ?? n));
+  while (n > 1 && costs(n) > availableCredits) n--;
+  return n;
+}
+
+/** The least a wallet must cover to open a run whose price depends on the input (and the full price of the others). */
+export function minHoldMicros(plan?: PlanMicros | null): number | null {
+  if (plan?.shape === "per_unit") return runQuote(plan, 1).holdMicros;
+  if (plan?.shape === "tiered") return withFee(Math.min(...plan.tiers.map((t) => t.priceMicros)));
+  return runQuote(plan).holdMicros;
+}
+
+/**
+ * Quote shown in the confirm dialog. The hold is the most the run can cost: agent price + 12% fee.
+ * `units` (per-unit plans) is what the buyer asked for; without it the plan's maximum is assumed.
+ */
+export function runQuote(plan?: PlanMicros | null, units?: number): RunQuote {
   const quote = (charge: string, agentMicros: number, holdIsMax: boolean): RunQuote => {
     const holdMicros = withFee(agentMicros);
     return { charge, holdMicros, agentMicros, feeMicros: holdMicros - agentMicros, holdIsMax };
@@ -112,10 +164,11 @@ export function runQuote(plan?: PlanMicros | null): RunQuote {
   if (!plan) return { charge: "No price set", holdMicros: null, agentMicros: null, feeMicros: null, holdIsMax: false };
   if (plan.shape === "per_run") return quote(fmtMicros(withFee(plan.priceMicros)), plan.priceMicros, false);
   if (plan.shape === "per_unit") {
-    const units = plan.maxUnitsPerRun ?? DEFAULT_HOLD_UNITS;
+    const most = plan.maxUnitsPerRun ?? DEFAULT_HOLD_UNITS;
+    const asked = units === undefined ? most : Math.min(Math.max(1, units), plan.maxUnitsPerRun ?? units);
     return quote(
       `${fmtMicros(withFee(plan.pricePerUnitMicros))} per ${plan.unitLabel} delivered (min ${fmtMicros(withFee(plan.minChargeMicros))})`,
-      Math.max(plan.minChargeMicros, plan.pricePerUnitMicros * units),
+      Math.max(plan.minChargeMicros, plan.pricePerUnitMicros * asked),
       true,
     );
   }
@@ -150,7 +203,9 @@ export function chargeMicrosFor(plan: PlanMicros, input: unknown, output: unknow
   const out = record(output);
   const list = out[plan.outputKey];
   const counted = Array.isArray(list) ? list.length : Number(out[plan.countKey] ?? 0);
-  const units = Math.min(Number.isFinite(counted) ? Math.max(0, counted) : 0, plan.maxUnitsPerRun ?? Infinity);
+  // Never more than the buyer asked for, even if the agent delivers extra
+  const asked = requestedUnits(plan, input) ?? Infinity;
+  const units = Math.min(Number.isFinite(counted) ? Math.max(0, counted) : 0, plan.maxUnitsPerRun ?? Infinity, asked);
   return Math.min(hold, withFee(Math.max(plan.minChargeMicros, plan.pricePerUnitMicros * units)));
 }
 

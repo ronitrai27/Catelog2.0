@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { AgentLogo } from "./agent-logo";
+import { useUnitTotal } from "./agent-page/unit-total";
 import { openRun } from "./runs/run-store";
 import { SchemaForm, buildInput, fieldsFromSchema, initialValues, type FormValues } from "./agent-page/schema-form";
 import { api } from "../../../../convex/_generated/api";
@@ -29,7 +30,14 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 
 export type ProposalView = {
   proposalId: string;
-  agents: { slug: string; name: string; logoUrl: string | null; holdCredits: number; tiered: boolean }[];
+  agents: {
+    slug: string;
+    name: string;
+    logoUrl: string | null;
+    holdCredits: number;
+    tiered: boolean;
+    perUnit: { label: string; unitCredits: number; maxUnits?: number } | null;
+  }[];
   totalCredits: number;
   status: "pending" | "approved" | "denied" | "expired";
   runIds: string[];
@@ -90,6 +98,8 @@ export function RunProposalCard({
   const pending = p.status === "pending" && !expired;
   const available = wallet ? Math.max(0, Math.round((wallet.credits - wallet.escrow) * 100) / 100) : null;
   const short = pending && available !== null && available < p.totalCredits;
+  // Per-unit agents are held later, once the count is typed: totalCredits is only what the wallet has to cover now
+  const heldNow = Math.round(p.agents.reduce((s, a) => s + (a.perUnit ? 0 : a.holdCredits), 0) * 100) / 100;
 
   async function approve() {
     const t = toast.loading("Checking your wallet…");
@@ -104,8 +114,8 @@ export function RunProposalCard({
         if (!health.ok) throw new Error(health.code === "AGENT_PAUSED" ? `${a.name} is paused: its server did not respond.` : `${a.name}: ${health.message}`);
       }
 
-      setBusy("Holding credits");
-      toast.loading(`Holding ${credits(p.totalCredits)}…`, { id: t });
+      setBusy(heldNow > 0 ? "Holding credits" : "Opening the run");
+      toast.loading(heldNow > 0 ? `Holding ${credits(heldNow)}…` : "Opening the run…", { id: t });
       const runIds: string[] = [];
       try {
         for (const a of p.agents) runIds.push((await hold({ slug: a.slug, chatId })).runId);
@@ -121,7 +131,7 @@ export function RunProposalCard({
         await Promise.all(runIds.map((id) => cancelHold({ runId: id as Id<"runs"> }).catch(() => {})));
         throw new Error("The approval could not be saved. Nothing was charged.");
       }
-      toast.success(`Approved: ${credits(p.totalCredits)} held`, {
+      toast.success(heldNow > 0 ? `Approved: ${credits(heldNow)} held` : "Approved: nothing held yet", {
         id: t,
         description: "Fill in the input below and press Run.",
       });
@@ -172,8 +182,9 @@ export function RunProposalCard({
               <ItemContent>
                 <ItemTitle>{a.name}</ItemTitle>
                 <ItemDescription>
-                  Holds {credits(a.holdCredits)}
-                  {a.tiered ? " (highest tier; you pay only for the tier you pick)" : ""}
+                  {a.perUnit
+                    ? `${credits(a.perUnit.unitCredits)} per ${a.perUnit.label}${a.perUnit.maxUnits ? `, up to ${a.perUnit.maxUnits}` : ""}. Held after you choose how many.`
+                    : `Holds ${credits(a.holdCredits)}${a.tiered ? " (highest tier; you pay only for the tier you pick)" : ""}`}
                 </ItemDescription>
               </ItemContent>
             </Item>
@@ -184,7 +195,7 @@ export function RunProposalCard({
           <ItemFooter className="flex-wrap gap-2">
             <div className="min-w-0 flex-1 text-xs">
               <p className="tabular-nums">
-                Total hold <span className="font-semibold">{credits(p.totalCredits)}</span>
+                {p.agents.some((a) => a.perUnit) ? "Held now" : "Total hold"} <span className="font-semibold">{credits(heldNow)}</span>
                 {available !== null && <span className="text-muted-foreground"> · wallet {credits(available)} available</span>}
               </p>
               {short && (
@@ -414,6 +425,7 @@ function RunInputForm({ run, schemaJson }: { run: RunCardData; schemaJson: strin
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const total = useUnitTotal(run.unitPlan, values, schemaJson);
 
   useEffect(() => {
     try {
@@ -464,7 +476,7 @@ function RunInputForm({ run, schemaJson }: { run: RunCardData; schemaJson: strin
     setSending(true);
     try {
       await cancelHold({ runId: run.id as Id<"runs"> });
-      toast("Run cancelled. The held credits were released.");
+      toast(run.holdCredits !== null ? "Run cancelled. The held credits were released." : "Run cancelled. Nothing was held.");
     } catch (e) {
       toast.error(errMessage(e, "Could not cancel the run."));
     } finally {
@@ -498,13 +510,14 @@ function RunInputForm({ run, schemaJson }: { run: RunCardData; schemaJson: strin
           onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))}
         />
       </div>
+      {total.line}
       {sendError && <p className="text-xs text-red-600">{sendError}</p>}
 
       <div className="flex items-center justify-end gap-2">
         <Button variant="outline" size="sm" disabled={sending} onClick={cancel}>
-          Cancel &amp; release hold
+          {run.holdCredits !== null ? "Cancel & release hold" : "Cancel"}
         </Button>
-        <Button size="sm" disabled={sending} onClick={send}>
+        <Button size="sm" disabled={sending || total.blocked} onClick={send}>
           {sending ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />} Run
         </Button>
       </div>

@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { PLATFORM_FEE_RATE, fmtMicros, microsToCredits, runQuote, type PlanMicros } from "@/lib/agent-display";
+import { PLATFORM_FEE_RATE, fmtMicros, microsToCredits, minHoldMicros, runQuote, type PlanMicros } from "@/lib/agent-display";
 import { api } from "../../../../../convex/_generated/api";
 
 const HEALTH_SECONDS = 120;
@@ -113,16 +113,11 @@ export function RunConfirmDialog({
     pricing?.shape === "tiered" && new Set(pricing.tiers.map((t) => t.priceMicros)).size > 1
       ? pricing.tiers.map((t) => ({ label: t.value, price: fmtMicros(t.priceMicros + Math.round(t.priceMicros * PLATFORM_FEE_RATE)) }))
       : null;
-  // Tiered: nothing is held here. The payment is held when the buyer sends their chosen mode, so only the cheapest mode must be affordable now.
+  // Tiered and per-unit: nothing is held here. The payment is held when the buyer sends their input, so only the smallest run must be affordable now.
   const tiered = pricing?.shape === "tiered";
-  const needed =
-    quote.holdMicros === null
-      ? null
-      : microsToCredits(
-          pricing?.shape === "tiered"
-            ? Math.min(...pricing.tiers.map((t) => t.priceMicros + Math.round(t.priceMicros * PLATFORM_FEE_RATE)))
-            : quote.holdMicros,
-        );
+  const perUnit = pricing?.shape === "per_unit" ? pricing : null;
+  const smallest = minHoldMicros(pricing);
+  const needed = smallest === null ? null : microsToCredits(smallest);
 
   const [showFee, setShowFee] = React.useState(false);
   const [phase, setPhase] = React.useState<"confirm" | "checking">("confirm");
@@ -237,7 +232,13 @@ export function RunConfirmDialog({
               </Line>
               <Line
                 label="You will be charged"
-                hint={modes ? undefined : "This amount will be held during execution from your wallet."}
+                hint={
+                  modes
+                    ? undefined
+                    : perUnit
+                      ? `Held after you choose how many ${perUnit.unitLabel}s you want.`
+                      : "This amount will be held during execution from your wallet."
+                }
               >
                 {quote.charge}
               </Line>
@@ -322,11 +323,13 @@ export function RunConfirmDialog({
               />
               <StepRow
                 step={steps[2]}
-                title={tiered ? "Opening your run" : "Holding the payment"}
+                title={tiered || perUnit ? "Opening your run" : "Holding the payment"}
                 detail={
                   tiered
                     ? "The payment is held after you pick a mode and send."
-                    : "This will not be deducted on a failed or wrong output."
+                    : perUnit
+                      ? `The payment is held after you enter how many ${perUnit.unitLabel}s and send.`
+                      : "This will not be deducted on a failed or wrong output."
                 }
               />
             </ol>

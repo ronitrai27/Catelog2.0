@@ -9,8 +9,8 @@ const agent = createAgent<LeadInput, LeadOutput>({
   version: "1.0.0",
   inputSchema: InputSchema,
   outputSchema: OutputSchema,
-  // 10 leads x 30 s = 5 min, plus headroom
-  maxTimeoutMinute: 8,
+  // At most 20 leads x 30 s = 10 min, with room for slow model calls
+  maxTimeoutMinute: 20,
   limits: { maxConcurrent: Number(process.env.MAX_CONCURRENT ?? 5), trustProxy: process.env.TRUST_PROXY === "true" },
 
   async execute({ input, stream, signal, usage, log, metric }) {

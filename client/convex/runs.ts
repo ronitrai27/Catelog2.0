@@ -8,7 +8,16 @@ import { escrowCredits, getCredits, setCredits } from "./escrow";
 import { agentSnapshot, recordTx } from "./ledger";
 import { announceRunEnd } from "./chatRuns";
 import { recordEarning } from "./revenue";
-import { chargeMicrosFor, microsToCredits, runQuote, type PlanMicros } from "../src/lib/agent-display";
+import {
+  affordableUnits,
+  chargeMicrosFor,
+  microsToCredits,
+  minHoldMicros,
+  requestedUnits,
+  runQuote,
+  unitsProblem,
+  type PlanMicros,
+} from "../src/lib/agent-display";
 
 const DEFAULT_TIMEOUT_S = 600;
 const MAX_TIMEOUT_S = 4 * 3600;
@@ -96,6 +105,12 @@ export async function latestPlan(ctx: QueryCtx | MutationCtx, agentId: Id<"agent
     .order("desc")
     .first();
   return (row?.plan as PlanMicros | undefined) ?? null;
+}
+
+/** The plan only when it is per-unit: other plans hold private fields (a creator's lowest price). */
+export async function unitPlanOf(ctx: QueryCtx | MutationCtx, agentId: Id<"agents">) {
+  const plan = await latestPlan(ctx, agentId);
+  return plan?.shape === "per_unit" ? plan : null;
 }
 
 /**
@@ -284,7 +299,8 @@ export const admit = internalMutation({
 
 /**
  * Opens a run that is paid for up front and queued in one step: used by the MCP flow, where the input is already
- * known and the human approval happened beforehand. Holds the maximum cost (highest tier / max units), checks the
+ * known and the human approval happened beforehand. Holds the cost of what the input asks for (per-unit plans; the
+ * highest tier for tiered ones), checks the
  * agent's SDK limits, inserts the run as `queued`. The caller must then start the Temporal workflow.
  */
 export async function admitHeldRun(
@@ -311,7 +327,10 @@ export async function admitHeldRun(
     return { ok: false, status: 503, code: "AGENT_PAUSED", message: "This agent is not accepting runs right now" };
   }
   const plan = await latestPlan(ctx, agent._id);
-  const holdMicros = runQuote(plan).holdMicros;
+  const units = requestedUnits(plan, JSON.parse(args.inputJson), agent.inputSchemaJson);
+  const problem = unitsProblem(plan, units);
+  if (problem) return { ok: false, status: 400, code: "INVALID_INPUT", message: problem };
+  const holdMicros = runQuote(plan, units ?? undefined).holdMicros;
   if (!holdMicros) return { ok: false, status: 400, code: "NO_PRICE", message: "This agent has no price set" };
   const holdCredits = microsToCredits(holdMicros);
   const available = (await getCredits(ctx, args.userId)) - (await escrowCredits(ctx, args.userId));
@@ -372,10 +391,11 @@ export const hold = mutation({
       .order("desc")
       .take(20);
     const plan = await latestPlan(ctx, agent._id);
-    // Chef runs always hold up front, the highest tier for tiered plans; the charge settles to the real tier later
-    const tiered = plan?.shape === "tiered" && !chatId;
+    // Per-unit plans (and tiered ones bought outside Chef) are priced by the input, so they are held when it arrives.
+    // Chef runs of tiered plans hold the highest tier up front; the charge settles to the real tier later.
+    const deferred = plan?.shape === "per_unit" || (plan?.shape === "tiered" && !chatId);
     const existing = open.find(
-      (r) => r.agentId === agent._id && r.status === "awaiting_input" && (tiered || r.holdStatus === "held"),
+      (r) => r.agentId === agent._id && r.status === "awaiting_input" && (deferred || r.holdStatus === "held"),
     );
     if (existing) {
       if (chatId && existing.chatId !== chatId) await ctx.db.patch(existing._id, { chatId });
@@ -384,10 +404,8 @@ export const hold = mutation({
 
     const quote = runQuote(plan);
     if (!quote.holdMicros) throw new ConvexError({ code: "NO_PRICE", message: "This agent has no price set." });
-    // Tiered (buyer flow): nothing is held yet (the option is not chosen), the wallet only has to cover the cheapest option
-    const holdCredits = microsToCredits(
-      tiered ? runQuote({ ...plan, tiers: [plan.tiers.reduce((a, b) => (b.priceMicros < a.priceMicros ? b : a))] }).holdMicros! : quote.holdMicros,
-    );
+    // Deferred: nothing is held yet, the wallet only has to cover the smallest possible run
+    const holdCredits = microsToCredits(deferred ? minHoldMicros(plan)! : quote.holdMicros);
 
     const available = (await getCredits(ctx, userId)) - (await escrowCredits(ctx, userId));
     if (available < holdCredits) {
@@ -405,7 +423,7 @@ export const hold = mutation({
       source: "session",
       status: "awaiting_input",
       inputJson: "{}",
-      ...(tiered ? {} : { holdCredits, holdStatus: "held" as const }),
+      ...(deferred ? {} : { holdCredits, holdStatus: "held" as const }),
       timeoutSeconds: timeoutFor(agent),
       createdAt: Date.now(),
       callerName: identity.name || identity.email || undefined,
@@ -413,7 +431,7 @@ export const hold = mutation({
       ...(chatId ? { chatId: chatId.slice(0, 64) } : {}),
     });
     await ctx.scheduler.runAfter(HOLD_TTL_MS, internal.runs.expireAwaiting, { runId });
-    return { runId, holdCredits: tiered ? 0 : holdCredits };
+    return { runId, holdCredits: deferred ? 0 : holdCredits };
   },
 });
 
@@ -441,7 +459,7 @@ export const expireAwaiting = internalMutation({
     await ctx.db.patch(runId, {
       status: "cancelled",
       finishedAt: Date.now(),
-      error: { code: "HOLD_EXPIRED", message: "No input was sent in time, so the hold was released." },
+      error: { code: "HOLD_EXPIRED", message: "No input was sent in time, so the run was closed and nothing was charged." },
     });
     await announceRunEnd(ctx, run, "cancelled", { error: "no input was sent in time" });
   },
@@ -488,35 +506,49 @@ export const beginRun = internalMutation({
     const limited = await checkAgentLimits(ctx, agent, run.timeoutSeconds);
     if (limited) return limited;
 
-    // Tiered plans are held only now, for the option the buyer chose (other plans were held when the run opened)
+    // Plans priced by the input are held only now, for what the buyer asked for (others were held when the run opened)
+    const plan = await latestPlan(ctx, agent._id);
+    let input: Record<string, unknown> = {};
+    try {
+      input = JSON.parse(args.inputJson ?? args.pricingInputJson ?? "{}");
+    } catch {
+      /* handled below: no option or count found */
+    }
+    const units = requestedUnits(plan, input, agent.inputSchemaJson);
+    const problem = unitsProblem(plan, units);
+    if (problem) return { ok: false, status: 400, code: "INVALID_INPUT", message: problem };
+
     let heldCredits: number | undefined;
     let holdPatch: { holdCredits: number; holdStatus: "held" } | undefined;
     if (run.holdStatus !== "held") {
-      const plan = await latestPlan(ctx, agent._id);
+      let quote = runQuote(plan, units ?? undefined);
+      let tierValue: string | undefined;
       if (plan?.shape === "tiered") {
-        let input: Record<string, unknown> = {};
-        try {
-          input = JSON.parse(args.inputJson ?? args.pricingInputJson ?? "{}");
-        } catch {
-          /* handled below: no option found */
-        }
         const tier = pickedTier(plan, input, agent.inputSchemaJson);
         if (!tier) {
           return { ok: false, status: 400, code: "INVALID_INPUT", message: `Pick one of the available options for "${plan.fieldKey}".` };
         }
-        const holdMicros = runQuote({ ...plan, tiers: [tier] }).holdMicros!;
-        heldCredits = microsToCredits(holdMicros);
-        const available = (await getCredits(ctx, run.userId)) - (await escrowCredits(ctx, run.userId));
-        if (available < heldCredits) {
-          return {
-            ok: false,
-            status: 402,
-            code: "INSUFFICIENT_FUNDS",
-            message: `Not enough credits for "${tier.value}". You need ${heldCredits} credits and have ${Math.max(0, Math.round(available * 100) / 100)} available.`,
-          };
-        }
-        holdPatch = { holdCredits: heldCredits, holdStatus: "held" };
+        quote = runQuote({ ...plan, tiers: [tier] });
+        tierValue = tier.value;
       }
+      if (!quote.holdMicros) return { ok: false, status: 400, code: "NO_PRICE", message: "This agent has no price set." };
+      heldCredits = microsToCredits(quote.holdMicros);
+      const available = Math.max(0, Math.round(((await getCredits(ctx, run.userId)) - (await escrowCredits(ctx, run.userId))) * 100) / 100);
+      if (available < heldCredits) {
+        const what = tierValue !== undefined ? ` for "${tierValue}"` : "";
+        let hint = "";
+        if (plan?.shape === "per_unit") {
+          const most = affordableUnits(plan, available);
+          hint = most > 0 ? ` Your balance covers up to ${most} ${plan.unitLabel}${most === 1 ? "" : "s"}.` : "";
+        }
+        return {
+          ok: false,
+          status: 402,
+          code: "INSUFFICIENT_FUNDS",
+          message: `Not enough credits${what}. You need ${heldCredits} credits and have ${available} available.${hint}`,
+        };
+      }
+      holdPatch = { holdCredits: heldCredits, holdStatus: "held" };
     }
 
     await ctx.db.patch(args.runId, {
@@ -796,6 +828,8 @@ export const get = query({
       timeoutSeconds: run.timeoutSeconds,
       holdCredits: run.holdCredits ?? null,
       holdStatus: run.holdStatus ?? null,
+      /** Set while a per-unit run still awaits its count, so the form can show the total. Never carries other plans. */
+      unitPlan: run.status === "awaiting_input" && run.holdStatus !== "held" ? await unitPlanOf(ctx, run.agentId) : null,
       chargedCredits: run.chargedCredits ?? null,
       inputJson: run.status === "awaiting_input" || run.inputLarge ? null : run.inputJson,
       inputLarge: run.inputLarge ?? false,

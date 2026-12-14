@@ -1,11 +1,11 @@
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
-import { internal } from "./_generated/api";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { components, internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
 import { admitHeldRun } from "./runs";
 import { escrowCredits, getCredits } from "./escrow";
-import { runQuote, microsToCredits, type PlanMicros } from "../src/lib/agent-display";
+import { microsToCredits, requestedUnits, runQuote, type PlanMicros, unitsProblem } from "../src/lib/agent-display";
 
 /** How long a human has to approve an MCP run request. */
 const REQUEST_TTL_MS = 10 * 60_000;
@@ -87,7 +87,11 @@ export const requestRun = internalMutation({
       .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))
       .order("desc")
       .first();
-    const holdMicros = runQuote((price?.plan as PlanMicros | undefined) ?? null).holdMicros;
+    const plan = (price?.plan as PlanMicros | undefined) ?? null;
+    const units = requestedUnits(plan, JSON.parse(args.inputJson), agent.inputSchemaJson);
+    const problem = unitsProblem(plan, units);
+    if (problem) return { ok: false as const, code: "INVALID_INPUT", message: problem };
+    const holdMicros = runQuote(plan, units ?? undefined).holdMicros;
     if (!holdMicros) return { ok: false as const, code: "NO_PRICE", message: "This agent has no price set" };
     const holdCredits = microsToCredits(holdMicros);
 
@@ -142,6 +146,8 @@ export const requestRun = internalMutation({
       expiresAt: now + REQUEST_TTL_MS,
     });
     await ctx.scheduler.runAfter(REQUEST_TTL_MS, internal.mcpRuns.expire, { requestId });
+    // Also ask by email. The approvals page works with or without it.
+    await ctx.scheduler.runAfter(0, internal.mcpApprovalEmail.send, { requestId });
     return {
       ok: true as const,
       state: "pending_approval" as const,
@@ -303,32 +309,104 @@ export const decide = mutation({
     if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in first." });
     const row = await ctx.db.get(requestId);
     if (!row || row.userId !== identity.subject) throw new ConvexError({ code: "NOT_FOUND", message: "Request not found." });
-    if (row.status !== "pending") return { ok: false, message: `This request was already ${row.status}.` };
-
-    const now = Date.now();
-    if (!approve) {
-      await ctx.db.patch(requestId, { status: "denied", decidedAt: now, reason: "The user denied this run." });
-      return { ok: true };
-    }
-    if (now > row.expiresAt) {
-      await ctx.db.patch(requestId, { status: "expired", decidedAt: now });
-      return { ok: false, message: "This request expired. Ask the assistant to send it again." };
-    }
-    const res = await startNow(ctx, {
-      userId: row.userId,
-      slug: row.slug,
-      inputJson: row.inputJson,
-      clientName: row.clientName,
-    });
-    if (!res.ok) {
-      await ctx.db.patch(requestId, { status: "failed", decidedAt: now, reason: res.message });
-      return { ok: false, message: res.message };
-    }
-    await ctx.db.patch(requestId, { status: "approved", decidedAt: now, runId: res.runId });
-    if (alwaysAllowCredits !== undefined) {
+    const res = await settle(ctx, row, approve);
+    if (res.ok && approve && alwaysAllowCredits !== undefined) {
       await saveAutoApprove(ctx, identity.subject, alwaysAllowCredits);
     }
+    return res;
+  },
+});
+
+/** The one place a request is answered, from the web app or the email link. Works once: only while pending. */
+async function settle(ctx: MutationCtx, row: Doc<"mcp_run_requests">, approve: boolean): Promise<{ ok: boolean; message?: string }> {
+  if (row.status !== "pending") return { ok: false, message: `This request was already ${row.status}.` };
+  const now = Date.now();
+  if (now > row.expiresAt) {
+    await ctx.db.patch(row._id, { status: "expired", decidedAt: now });
+    return { ok: false, message: "This request expired. Ask the assistant to send it again." };
+  }
+  if (!approve) {
+    await ctx.db.patch(row._id, { status: "denied", decidedAt: now, reason: "The user denied this run." });
     return { ok: true };
+  }
+  const res = await startNow(ctx, {
+    userId: row.userId,
+    slug: row.slug,
+    inputJson: row.inputJson,
+    clientName: row.clientName,
+  });
+  if (!res.ok) {
+    await ctx.db.patch(row._id, { status: "failed", decidedAt: now, reason: res.message });
+    return { ok: false, message: res.message };
+  }
+  await ctx.db.patch(row._id, { status: "approved", decidedAt: now, runId: res.runId });
+  return { ok: true };
+}
+
+// ─── Email link (no sign-in: the one-time token is the proof) ────────────────
+
+export async function hashToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function byToken(ctx: QueryCtx, token: string) {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const hash = await hashToken(token);
+  return ctx.db
+    .query("mcp_run_requests")
+    .withIndex("by_email_token", (q) => q.eq("emailTokenHash", hash))
+    .unique();
+}
+
+export const byEmailToken = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const row = await byToken(ctx, token);
+    if (!row) return null;
+    return {
+      agentName: row.agentName,
+      holdCredits: row.holdCredits,
+      inputPreview: row.inputJson.length > 2000 ? `${row.inputJson.slice(0, 2000)}…` : row.inputJson,
+      status: row.status,
+      expiresAt: row.expiresAt,
+    };
+  },
+});
+
+export const decideByToken = mutation({
+  args: { token: v.string(), approve: v.boolean() },
+  handler: async (ctx, { token, approve }) => {
+    const row = await byToken(ctx, token);
+    if (!row) return { ok: false, message: "This link is not valid." };
+    return settle(ctx, row, approve);
+  },
+});
+
+/** What the approval email needs. Internal: only the email action reads it. */
+export const forEmail = internalQuery({
+  args: { requestId: v.id("mcp_run_requests") },
+  handler: async (ctx, { requestId }) => {
+    const row = await ctx.db.get(requestId);
+    if (!row || row.status !== "pending") return null;
+    const find = (model: string, field: string, value: string) =>
+      (ctx as any).runQuery(components.betterAuth.adapter.findOne, { model, where: [{ field, value }] }).catch(() => null);
+    const user = await find("user", "_id", row.userId);
+    if (!user?.email) return null;
+    const client = row.clientName ? await find("oauthApplication", "clientId", row.clientName) : null;
+    return {
+      email: user.email as string,
+      agentName: row.agentName,
+      holdCredits: row.holdCredits,
+      clientName: (client?.name as string | undefined) ?? null,
+    };
+  },
+});
+
+export const setEmailToken = internalMutation({
+  args: { requestId: v.id("mcp_run_requests"), hash: v.string() },
+  handler: async (ctx, { requestId, hash }) => {
+    await ctx.db.patch(requestId, { emailTokenHash: hash });
   },
 });
 

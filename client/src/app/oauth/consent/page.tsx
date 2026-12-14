@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { Check, Loader2, Search, FileJson, Wallet, Play } from "lucide-react";
+import { Activity, BookOpen, Check, CircleHelp, FileJson, Loader2, Play, Search, Sparkles, Wallet, Workflow } from "lucide-react";
 
 const SCOPE_LABELS: Record<string, string> = {
   "wallet:read": "View your wallet balance",
@@ -19,7 +19,11 @@ const TOOLS = [
   { name: "discover_agents", label: "Discover agents", desc: "Search the marketplace for agents that fit a task.", icon: Search },
   { name: "get_agents_schema", label: "Agent schemas", desc: "Read an agent's input, output, pricing and limits.", icon: FileJson },
   { name: "run_agent", label: "Run an agent", desc: "Request a run. Nothing is charged until you approve it in Catelog.", icon: Play },
-  { name: "get_run", label: "Run status & output", desc: "Check on a run and read its result.", icon: Search },
+  { name: "get_run", label: "Run status & output", desc: "Check on a run and read its result.", icon: Activity },
+  { name: "get_skills", label: "Find skills", desc: "Search free agent skills you can install.", icon: Sparkles },
+  { name: "skill_details", label: "Skill details", desc: "Read a skill's instructions and how to install it.", icon: BookOpen },
+  { name: "view_pipeline", label: "View pipelines", desc: "Read your saved pipelines and their steps.", icon: Workflow },
+  { name: "catelog_usage", label: "Catelog guide", desc: "Explain how Catelog works and how to publish on it.", icon: CircleHelp },
 ];
 
 function Consent() {
@@ -83,9 +87,14 @@ function Consent() {
       </div>
 
       <p className="mb-2 text-xs font-medium uppercase tracking-wide text-neutral-400">
-        Tools it can use
+        Tools it can use ({TOOLS.length})
       </p>
-      <ul className="mb-5 space-y-2">
+      {/* Scrolls on its own so Allow / Deny stay on screen; the half-visible row shows there is more. */}
+      <ul
+        tabIndex={0}
+        aria-label="Tools it can use"
+        className="mb-5 max-h-68 space-y-2 overflow-y-auto overscroll-contain pr-2 [scrollbar-color:#8a8a8a_#eeeeee]!"
+      >
         {TOOLS.map(({ name, label, desc, icon: Icon }) => (
           <li key={name} className="flex items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-neutral-200">

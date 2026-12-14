@@ -3,7 +3,6 @@ import { llmLead } from "./llm.js";
 import { PHASES, playPhase } from "./script.js";
 import type { Lead, LeadInput, LeadOutput, OutputLead } from "./schema.js";
 
-const LEADS = Number(process.env.LEADS_PER_RUN ?? 10);
 const PER_LEAD_MS = Number(process.env.LEAD_SECONDS ?? 30) * 1000;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24) || "company";
@@ -24,9 +23,9 @@ function finish(l: Lead): OutputLead {
 
 type Ctx = { stream: AgentStream; usage: AgentUsage; signal: AbortSignal };
 
-/** 10 leads, one every ~30 s. Groq writes each lead first, then its "research" is streamed around it. */
+/** `input.count` leads, one every ~30 s. Groq writes each lead first, then its "research" is streamed around it. */
 export async function runLeadScout(input: LeadInput, { stream, usage, signal }: Ctx): Promise<LeadOutput> {
-  const total = LEADS;
+  const total = input.count;
   const leads: OutputLead[] = [];
   const slot = PER_LEAD_MS / PHASES.length;
   /** Share of the bar the lead loop fills; the rest is ranking. */
@@ -35,7 +34,6 @@ export async function runLeadScout(input: LeadInput, { stream, usage, signal }: 
   stream.progress(1, "Demo run: companies and contacts are fictional");
   stream.progress(1, `Planning the search for "${input.target}"`);
   stream.delta(`Finding ${total} leads for **${input.target}**${input.market ? ` · ${input.market}` : ""}${input.region ? ` · ${input.region}` : ""}\n\n`);
-  if (input.count !== total) stream.delta(`_Demo agent: you asked for ${input.count}, it always delivers ${total}._\n\n`);
 
   for (let i = 0; i < total; i++) {
     const prefix = `Lead ${i + 1}/${total}`;

@@ -368,9 +368,11 @@ export default defineSchema({
         slug: v.string(),
         name: v.string(),
         logoUrl: v.optional(v.string()),
-        /** Most this run can cost: tiered plans hold their highest tier. */
+        /** Most this run can cost: tiered plans hold their highest tier. Per-unit: the minimum the wallet must cover. */
         holdCredits: v.number(),
         tiered: v.boolean(),
+        /** Per-unit plans are held after the user enters the count, not on approval. Credits include the fee. */
+        perUnit: v.optional(v.object({ label: v.string(), unitCredits: v.number(), maxUnits: v.optional(v.number()) })),
       }),
     ),
     totalCredits: v.number(),
@@ -489,6 +491,8 @@ export default defineSchema({
   // An MCP client (Claude, Codex, Hermes...) asks to run an agent. Nothing is held or run until the owner approves
   // in the web app (or the request is under their auto-approve limit). Input is kept so the human can review it.
   mcp_run_requests: defineTable({
+    /** SHA-256 of the one-time token in the approval email link. The token itself is never stored. */
+    emailTokenHash: v.optional(v.string()),
     userId: v.string(),
     agentId: v.id("agents"),
     slug: v.string(),
@@ -511,6 +515,7 @@ export default defineSchema({
     expiresAt: v.number(),
     decidedAt: v.optional(v.number()),
   })
+    .index("by_email_token", ["emailTokenHash"])
     .index("by_user_status", ["userId", "status"])
     .index("by_user_created", ["userId", "createdAt"]),
 
