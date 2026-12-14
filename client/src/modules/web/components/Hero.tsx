@@ -6,7 +6,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { useTheme } from "next-themes";
 import { Play, PlaneTakeoffIcon, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ComingSoon } from "@/modules/web/components/ComingSoon";
@@ -19,16 +18,12 @@ const SLIDES = [
 ];
 
 export default function Hero({ children }: { children?: React.ReactNode }) {
-  // the preview follows the app theme until the visitor picks one here; the landing page itself stays light
-  const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-  const [picked, setPicked] = useState<boolean | null>(null);
-  useEffect(() => setMounted(true), []);
-  const dark = picked ?? (mounted && resolvedTheme === "dark");
+  // the landing page is always light; the preview shows the dark app only when the visitor asks for it
+  const [dark, setDark] = useState(false);
   const [slide, setSlide] = useState(0);
 
   return (
-    <div className="nexora-hero-root h-screen w-full overflow-y-auto overflow-x-hidden bg-background select-none font-body">
+    <div className="nexora-hero-root h-screen w-full overflow-y-auto overflow-x-hidden bg-white select-none font-body">
       <div className="relative min-h-screen flex flex-col overflow-hidden">
         {/* Scoped Styling and Fonts without touching global.css */}
         <style>{`
@@ -154,7 +149,7 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
               aria-label={dark ? "Show the light preview" : "Show the dark preview"}
               title={dark ? "Light preview" : "Dark preview"}
               aria-pressed={dark}
-              onClick={() => setPicked(!dark)}
+              onClick={() => setDark(!dark)}
               className="h-11 w-11 flex items-center justify-center rounded-full border-0 bg-background shadow-[0_2px_12px_rgba(0,0,0,0.08)] hover:bg-background/80 transition-all hover:scale-105 active:scale-95 cursor-pointer"
             >
               {dark ? <Sun className="h-4 w-4 text-foreground" /> : <Moon className="h-4 w-4 text-foreground" />}
