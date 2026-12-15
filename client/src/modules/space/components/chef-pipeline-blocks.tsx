@@ -149,7 +149,7 @@ export function PipelineChip({ pipelineId, runReady }: { pipelineId: string; run
                 {view.steps.length} step{view.steps.length === 1 ? "" : "s"}
               </span>
               <span>·</span>
-              <span>{view.ready ? "ready" : `${missing} field${missing === 1 ? "" : "s"} missing`}</span>
+              <span>{view.ready ? "ready" : missing ? `${missing} field${missing === 1 ? "" : "s"} missing` : (view.steps.find((st) => st.problem)?.problem ?? "not ready")}</span>
               {view.maxCredits !== null && (
                 <>
                   <span>·</span>

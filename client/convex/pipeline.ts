@@ -2,6 +2,9 @@ import { v } from "convex/values";
 import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { acceptedTypes, compat, editableInputs, feedsTypes, flattenSchema, type FlatField, type SemType } from "./lib/pipelineIO";
+import type { PlanMicros } from "../src/lib/agent-display";
+
+type UnitPlan = Extract<PlanMicros, { shape: "per_unit" }>;
 
 /** Agents read per bucket when ranking next steps. Bounded so the cost does not grow with the catalog. */
 const BUCKET = 40;
@@ -58,7 +61,7 @@ export async function minMicrosOf(ctx: QueryCtx, agentId: Id<"agents">): Promise
   return (micros as number | null | undefined) ?? null;
 }
 
-export function card(a: Doc<"agents">, minMicros: number | null) {
+export function card(a: Doc<"agents">, minMicros: number | null, unitPlan: UnitPlan | null = null) {
   return {
     id: a._id as string,
     slug: a.slug,
@@ -70,6 +73,8 @@ export function card(a: Doc<"agents">, minMicros: number | null) {
     inputSchemaJson: a.inputSchemaJson,
     outputSchemaJson: a.outputSchemaJson,
     minMicros,
+    /** Per-unit plans: lets the builder price the step from its count. */
+    unitPlan,
   };
 }
 
@@ -124,7 +129,7 @@ export const candidates = query({
       const price = await ctx.db.query("agent_pricing").withIndex("by_agent_created", (x) => x.eq("agentId", id)).order("desc").first();
       const plan = price?.plan as { shape?: string; priceMicros?: number; pricePerUnitMicros?: number; tiers?: Array<{ priceMicros: number }> } | undefined;
       const micros = !plan ? null : plan.shape === "per_run" ? plan.priceMicros : plan.shape === "per_unit" ? plan.pricePerUnitMicros : plan.tiers ? Math.min(...plan.tiers.map((t) => t.priceMicros)) : null;
-      out.push(card(a, (micros as number | null | undefined) ?? null));
+      out.push(card(a, (micros as number | null | undefined) ?? null, plan?.shape === "per_unit" ? (plan as UnitPlan) : null));
     }
     return out;
   },

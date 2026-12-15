@@ -13,7 +13,8 @@ import { api } from "../../../../../convex/_generated/api";
 import { compat, flattenSchema, type Compat, type FlatField, type Tier } from "../../../../../convex/lib/pipelineIO";
 import { AgentLogo } from "../agent-logo";
 import { CreditBadge } from "./credit-badge";
-import type { AgentCard } from "./types";
+import { stepPrice } from "../../../../../convex/lib/pipelinePrice";
+import type { AgentCard, Step } from "./types";
 
 const PAGE = 8;
 const TIER_LABEL: Record<Tier, string> = {
@@ -26,6 +27,10 @@ const TIER_ORDER: Tier[] = ["direct", "coercible", "needs_input", "incompatible"
 
 export const creditsFor = (micros: number | null) =>
   micros == null ? null : microsToCredits(micros + Math.round(micros * PLATFORM_FEE_RATE));
+
+/** What a step costs as it is filled in now. Per-unit agents follow their count; the others show their cheapest price. */
+export const stepCredits = (s: Step) =>
+  s.agent.unitPlan ? stepPrice(s.agent.unitPlan, s.mappings, s.manual, s.agent.inputSchemaJson).credits : creditsFor(s.agent.minMicros);
 
 function useDebounced<T>(value: T, ms: number) {
   const [v, setV] = useState(value);

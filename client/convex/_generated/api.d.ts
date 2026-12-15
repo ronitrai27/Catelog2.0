@@ -28,6 +28,7 @@ import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
 import type * as lib_pipelineIO from "../lib/pipelineIO.js";
 import type * as lib_pipelineOps from "../lib/pipelineOps.js";
+import type * as lib_pipelinePrice from "../lib/pipelinePrice.js";
 import type * as mcpAgents from "../mcpAgents.js";
 import type * as mcpApprovalEmail from "../mcpApprovalEmail.js";
 import type * as mcpRuns from "../mcpRuns.js";
@@ -73,6 +74,7 @@ declare const fullApi: ApiFromModules<{
   ledger: typeof ledger;
   "lib/pipelineIO": typeof lib_pipelineIO;
   "lib/pipelineOps": typeof lib_pipelineOps;
+  "lib/pipelinePrice": typeof lib_pipelinePrice;
   mcpAgents: typeof mcpAgents;
   mcpApprovalEmail: typeof mcpApprovalEmail;
   mcpRuns: typeof mcpRuns;

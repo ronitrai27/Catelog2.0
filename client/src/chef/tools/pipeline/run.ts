@@ -32,7 +32,7 @@ export async function pipelineRun(rawArgs: unknown): Promise<PipeResult> {
     if (!view.ready) {
       const needs = view.steps.filter((s) => s.missing.length).map((s) => `${s.name}: ${s.missing.join(", ")}`);
       warn("pipeline-not-ready", "Not ready to run yet", needs.length ? `Fill in ${needs.join(" · ")}` : view.warnings[0]);
-      return { ok: true, text: `Not ready to run yet.\n${view.text}\nAsk the user for the missing fields in ONE short question (they can also type them into the card).`, card: { pipelineId } };
+      return { ok: true, text: `Not ready to run yet.\n${view.text}\n${needs.length ? "Ask the user for the missing fields in ONE short question (they can also type them into the card)." : "Tell the user what has to change, in one short line."}`, card: { pipelineId } };
     }
     const max = view.maxCredits !== null ? `up to ${credits(view.maxCredits)} credits` : "its price";
     return {

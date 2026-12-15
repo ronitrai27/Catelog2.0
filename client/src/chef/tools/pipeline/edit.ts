@@ -30,7 +30,7 @@ export const PipelineSetInputsArgs = z.object({
     .array(z.object({ step: StepRef, values: z.record(z.string(), Value).describe('Field name → value, e.g. {"industry": "SaaS", "count": 50}. An empty string clears a field.') }))
     .min(1)
     .max(10)
-    .describe("Every step you can fill now, in one call. Use only the field names the pipeline lists."),
+    .describe("Every step you can fill now, in one call: required AND optional fields the user gave a value for. Use only the field names the pipeline lists."),
 });
 
 /** The view as text plus what to do next, so the model always knows the shape it is talking about. */
@@ -38,8 +38,8 @@ const nextStep = (v: PipelineView) =>
   v.steps.length === 0
     ? "The pipeline is empty."
     : v.ready
-      ? "Everything is filled: call pipeline_run to show the Run button (it starts nothing)."
-      : "Fill what the user already told you with pipeline_set_inputs, then ask ONE short question for the rest.";
+      ? "Nothing required is missing. If the user already gave something for a field listed as optional (how many, region, tone...), set it now; then call pipeline_run to show the Run button (it starts nothing)."
+      : "Fill what the user already told you with pipeline_set_inputs, optional fields included, then ask ONE short question for the rest.";
 
 /**
  * pipeline_edit: add / remove / move / replace / rename, all-or-nothing, through `pipelines.applyOps`. Creates the

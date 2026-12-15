@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyOpsCore, runPayloadCore, setInputsCore, summaryCore, type AgentLite, type PipelineDb, type StoredPipeline } from "./pipelineOps";
+import { stepPrice } from "./pipelinePrice";
 
 const S = (properties: object, required: string[] = []) => JSON.stringify({ type: "object", properties, required });
 const str = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
@@ -210,4 +211,52 @@ test("runPayload: refuses until ready, then sends typed values with defaults", a
   assert.deepEqual(JSON.parse(r.steps[0].manualJson), { industry: "SaaS", count: 50 });
   assert.equal(JSON.parse(r.steps[1].manualJson).tone, "warm", "an unmapped field left empty gets its default");
   assert.equal((await runPayloadCore(db, "u2", p.id)).ok, false, "someone else's pipeline is NOT_FOUND");
+});
+
+const perLead = { shape: "per_unit" as const, unitLabel: "lead", countKey: "count", outputKey: "leads", pricePerUnitMicros: 900_000, minChargeMicros: 1_000_000, maxUnitsPerRun: 20 };
+const withPerLead = async (f: () => Promise<void>) => {
+  const a = AGENTS.find((x) => x.slug === "leads")!;
+  a.unitPlan = perLead;
+  try { await f(); } finally { delete a.unitPlan; }
+};
+
+test("per-unit step: priced for the typed count, else the default, and the plan's limit is enforced", () => withPerLead(async () => {
+  const { db } = memDb();
+  const p = ok(await applyOpsCore(db, "u1", { ops: [{ op: "add", slug: "leads" }, { op: "add", slug: "research" }] })).pipeline;
+  const max = async () => ok(await summaryCore(db, "u1", p.id)).pipeline.maxCredits;
+  assert.equal(await max(), 1010); // default 10 leads + 2
+  const r = ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s1", values: { industry: "AI", count: 5 } }));
+  assert.equal(r.step.holdCredits, 504);
+  assert.equal(await max(), 506);
+  const over = await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s1", values: { count: 21 } });
+  assert.equal(over.ok === false && over.code, "INVALID_VALUE");
+  assert.equal(await max(), 506);
+}));
+
+test("per-unit step: a count that comes from an earlier step is priced at the maximum", () => {
+  const schema = AGENTS[0].inputSchemaJson;
+  const mapped = [{ input: "count", source: "s1.total", transform: "none" as const, score: 1, kind: "direct" as const }];
+  assert.equal(stepPrice(perLead, mapped, {}, schema).credits, 2016);
+  assert.equal(stepPrice(perLead, mapped, { count: "3" }, schema).credits, 302.4); // typed wins at run time too
+  assert.ok(stepPrice(perLead, [], { count: "21" }, schema).problem);
+});
+
+test("summary text lists optional fields until they are set", async () => {
+  const { db } = memDb();
+  const p = ok(await applyOpsCore(db, "u1", { ops: [{ op: "add", slug: "leads" }, { op: "add", slug: "outreach" }] })).pipeline;
+  assert.match(p.text, /optional, not set: count \(number, default 10\)/);
+  assert.match(p.text, /tone \(one of warm\/direct, default warm\)/);
+  const r = ok(await setInputsCore(db, "u1", { pipelineId: p.id, stepId: "s1", values: { industry: "AI", count: 5 } }));
+  assert.match(r.pipeline.text, /count=5/);
+  assert.doesNotMatch(r.pipeline.text, /count \(number/);
+});
+
+test("summary text: many fields keep every name but stay small", async () => {
+  const props = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`field_${i}`, str("A long description of this field ".repeat(10))]));
+  AGENTS.push(mk("big", "Big", S(props), S({ answer: str() })));
+  const { db } = memDb();
+  const p = ok(await applyOpsCore(db, "u1", { ops: [{ op: "add", slug: "big" }] })).pipeline;
+  AGENTS.pop();
+  for (let i = 0; i < 50; i++) assert.ok(p.text.includes(`field_${i} `), `field_${i}`);
+  assert.ok(p.text.length < 1500, String(p.text.length));
 });

@@ -189,7 +189,7 @@ export function PipelineWorkbench({ pipelineId, chatId, onClose }: { pipelineId:
                   <Credits value={view.maxCredits} title={HOLD_HINT} className="text-foreground" />
                 </>
               )}
-              {!view.ready && view.steps.length > 0 && <span className="text-amber-700 dark:text-amber-300">· {missing} field{missing === 1 ? "" : "s"} missing</span>}
+              {!view.ready && view.steps.length > 0 && <span className="text-amber-700 dark:text-amber-300">· {missing ? `${missing} field${missing === 1 ? "" : "s"} missing` : (view.warnings[0] ?? "not ready")}</span>}
               {detail && (
                 <span className="text-muted-foreground">
                   · last run {detail.status}

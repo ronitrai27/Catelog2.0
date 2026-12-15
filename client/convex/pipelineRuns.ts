@@ -7,7 +7,8 @@ import { escrowCredits, getCredits } from "./escrow";
 import { announcePipelineEnd } from "./chatRuns";
 import { callerOf, checkAgentLimits, latestPlan, timeoutFor } from "./runs";
 import { flattenSchema, missingInputs, resolveInput, type Mapping } from "./lib/pipelineIO";
-import { microsToCredits, requestedUnits, runQuote, unitsProblem } from "../src/lib/agent-display";
+import { stepPrice } from "./lib/pipelinePrice";
+import { requestedUnits, unitsProblem } from "../src/lib/agent-display";
 
 /**
  * Pipelines run on the server. `admit` holds the whole chain once and stores a frozen copy of the steps; the
@@ -102,9 +103,9 @@ export const admit = internalMutation({
       const missing = missingInputs(flattenSchema(agent.inputSchemaJson, "in"), mappings, manual);
       if (missing.length) return fail("MISSING_INPUT", `${label} (${agent.name}): fill in ${missing.join(", ")}.`);
 
-      const holdMicros = runQuote(await latestPlan(ctx, agent._id)).holdMicros;
-      if (!holdMicros) return fail("NO_PRICE", `${label} (${agent.name}) has no price set.`);
-      const holdCredits = microsToCredits(holdMicros);
+      const { credits: holdCredits, problem } = stepPrice(await latestPlan(ctx, agent._id), mappings, manual, agent.inputSchemaJson);
+      if (problem) return fail("INVALID_INPUT", `${label} (${agent.name}): ${problem}`);
+      if (!holdCredits) return fail("NO_PRICE", `${label} (${agent.name}) has no price set.`);
       const timeoutSeconds = timeoutFor(agent);
       total += holdCredits;
       budgetS += timeoutSeconds + STEP_SLACK_S;

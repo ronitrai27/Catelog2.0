@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { card, minMicrosOf } from "./pipeline";
-import { latestPlan } from "./runs";
+import { latestPlan, unitPlanOf } from "./runs";
 import { microsToCredits, runQuote } from "../src/lib/agent-display";
 import { applyOpsCore, linkPlanCore, runPayloadCore, setInputsCore, setLinksCore, summaryCore, type AgentLite, type PipelineDb, type PipelineReader } from "./lib/pipelineOps";
 
@@ -70,7 +70,7 @@ export const get = query({
         manualJson: s.manualJson,
         // A removed or paused agent still loads, so the user sees which step to replace
         available: !!agent && agent.status === "active" && !agent.selfHosted,
-        agent: agent ? card(agent, await minMicrosOf(ctx, agent._id)) : null,
+        agent: agent ? card(agent, await minMicrosOf(ctx, agent._id), await unitPlanOf(ctx, agent._id)) : null,
       });
     }
     return { id: p._id as string, name: p.name, steps };
@@ -103,11 +103,14 @@ async function reader(ctx: QueryCtx): Promise<PipelineReader> {
         const a = await ctx.db.query("agents").withIndex("by_slug", (q) => q.eq("slug", slug)).first();
         if (!a) continue;
         let holdCredits: number | null | undefined;
+        let unitPlan: AgentLite["unitPlan"];
         if (opts?.price) {
-          const micros = runQuote(await latestPlan(ctx, a._id)).holdMicros;
+          const plan = await latestPlan(ctx, a._id);
+          if (plan?.shape === "per_unit") unitPlan = plan;
+          const micros = runQuote(plan).holdMicros;
           holdCredits = micros ? microsToCredits(micros) : null;
         }
-        out.set(slug, { id: a._id as string, slug: a.slug, name: a.name, status: a.status, selfHosted: !!a.selfHosted, description: a.description, inputSchemaJson: a.inputSchemaJson, outputSchemaJson: a.outputSchemaJson, holdCredits });
+        out.set(slug, { id: a._id as string, slug: a.slug, name: a.name, status: a.status, selfHosted: !!a.selfHosted, description: a.description, inputSchemaJson: a.inputSchemaJson, outputSchemaJson: a.outputSchemaJson, holdCredits, unitPlan });
       }
       return out;
     },

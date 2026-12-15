@@ -30,7 +30,7 @@ export const PIPELINE_TOOL_LIST = [
   tool(async (a) => text(await pipelineSetInputs(a)), {
     name: "pipeline_set_inputs",
     description:
-      "Fill pipeline input fields from what the user said, several steps in one call. Values are checked against each agent's input schema. Returns what is still missing.",
+      "Fill pipeline input fields, required and optional, from what the user said, several steps in one call. Values are checked against each agent's input schema. Returns what is still missing.",
     schema: PipelineSetInputsArgs,
   }),
   tool(async (a) => text(await pipelineRun(a)), {

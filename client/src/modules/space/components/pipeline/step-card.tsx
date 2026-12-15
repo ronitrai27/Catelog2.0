@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import { semScore, type FlatField, type Mapping, type Transform } from "../../../../../convex/lib/pipelineIO";
 import { AgentLogo } from "../agent-logo";
-import { creditsFor } from "./agent-picker";
+import { stepCredits } from "./agent-picker";
 import { CreditBadge } from "./credit-badge";
 import { editableInputs, upstreamFields, type Step } from "./types";
 
@@ -45,7 +45,7 @@ export function StepCard({
   const fits = (u: FlatField, to: FlatField) =>
     to.sem === "json" ? u.type === to.type && !u.inArray : semScore(u, to) !== null || u.type === "string" || (to.type === "string" && (u.type === "array" || u.type === "object"));
   const fields = editableInputs(step.inputs);
-  const credits = creditsFor(step.agent.minMicros);
+  const credits = stepCredits(step);
 
   const setMapping = (input: FlatField, source: string) => {
     const rest = step.mappings.filter((m) => m.input !== input.path);

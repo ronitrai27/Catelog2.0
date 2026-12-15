@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { api } from "../../../../../convex/_generated/api";
 import { flattenSchema, type Compat, type FlatField, type Mapping } from "../../../../../convex/lib/pipelineIO";
-import { AgentPicker, creditsFor } from "./agent-picker";
+import { AgentPicker, stepCredits } from "./agent-picker";
 import { CreditBadge } from "./credit-badge";
 import { HistoryPanel } from "./history-panel";
 import { PipelineCanvas, type CanvasHandle } from "./pipeline-canvas";
@@ -120,7 +120,7 @@ export function PipelineBuilder() {
   const { run, cancel, detach, running, starting } = usePipelineRun({ steps, setSteps, name, pipelineId, save, onAttach });
 
   const upstream = useMemo(() => upstreamFields(steps, steps.length), [steps]);
-  const estimate = steps.reduce((sum, s) => sum + (creditsFor(s.agent.minMicros) ?? 0), 0);
+  const estimate = steps.reduce((sum, s) => sum + (stepCredits(s) ?? 0), 0);
 
   // Re-fit after React has laid the new nodes out
   const refit = () => requestAnimationFrame(() => requestAnimationFrame(() => canvas.current?.fit()));

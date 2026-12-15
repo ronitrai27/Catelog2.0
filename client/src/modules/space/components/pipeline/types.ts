@@ -1,4 +1,5 @@
 import type { FlatField, Mapping } from "../../../../../convex/lib/pipelineIO";
+import type { PlanMicros } from "@/lib/agent-display";
 
 /** A next-step candidate as returned by `api.pipeline.candidates` / `starters`. */
 export type AgentCard = {
@@ -13,6 +14,8 @@ export type AgentCard = {
   outputSchemaJson: string;
   /** Cheapest price in micros (before the platform fee). */
   minMicros: number | null;
+  /** Per-unit plans only: the step's price follows its count. */
+  unitPlan?: PlanMicros | null;
 };
 
 export type StepStatus = "idle" | "running" | "succeeded" | "failed" | "skipped";

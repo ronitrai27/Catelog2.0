@@ -11,6 +11,8 @@
  *  - What the user typed is stored as form strings (the builder's format) and is typed at run time.
  */
 import { checkedLink, coerceManual, compat, editableInputs, flattenSchema, missingInputs, type FlatField, type Mapping } from "./pipelineIO";
+import { stepPrice } from "./pipelinePrice";
+import type { PlanMicros } from "../../src/lib/agent-display";
 
 export const MAX_STEPS = 10;
 const MAX_STEP_JSON = 20_000;
@@ -34,6 +36,8 @@ export type AgentLite = {
   outputSchemaJson: string;
   /** Maximum cost of one run in credits, only when the reader was asked to price. */
   holdCredits?: number | null;
+  /** Per-unit plans only: the step is priced from its count instead of `holdCredits`. */
+  unitPlan?: PlanMicros | null;
 };
 
 export type StoredStep = { stepId: string; agentId: string; agentSlug: string; mappingsJson: string; manualJson: string };
@@ -200,6 +204,8 @@ export function applyOpsTo(work: Work, ops: Op[], agents: Map<string, AgentLite>
 
 export type FieldView = {
   key: string;
+  type: string;
+  defaultText?: string;
   required: boolean;
   hasDefault: boolean;
   description?: string;
@@ -220,6 +226,8 @@ export type StepView = {
   connected: boolean;
   fields: FieldView[];
   missing: string[];
+  /** A filled value the agent's price rules refuse (more items than it sells per run). */
+  problem: string | null;
   holdCredits: number | null;
 };
 export type PipelineView = {
@@ -233,6 +241,22 @@ export type PipelineView = {
 };
 
 const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Above this many unfilled fields in the whole pipeline, descriptions are dropped so the text stays small. */
+const DESCRIBED_FIELDS = 16;
+const CHOICES_SHOWN = 8;
+
+/** A field in a few words: `count (number, default 10: How many leads you want)`. Names are never left out. */
+function fieldHint(f: FieldView, withAbout: boolean): string {
+  const line = (s: string, n: number) => short(s.replace(/\s+/g, " ").trim(), n);
+  const kind = f.choices?.length
+    ? `one of ${f.choices.slice(0, CHOICES_SHOWN).map((c) => line(c, 30)).join("/")}${f.choices.length > CHOICES_SHOWN ? "/…" : ""}`
+    : f.type === "unknown" ? "" : f.type === "string" ? "text" : f.type;
+  const facts = [kind, f.defaultText !== undefined ? `default ${line(f.defaultText, 30)}` : ""].filter(Boolean).join(", ");
+  const about = withAbout && f.description ? line(f.description, 80) : "";
+  const inside = [facts, about].filter(Boolean).join(": ");
+  return inside ? `${f.key} (${inside})` : f.key;
+}
 
 export function describe(id: string, work: Work, agents: Map<string, AgentLite>): PipelineView {
   const warnings: string[] = [];
@@ -250,6 +274,8 @@ export function describe(id: string, work: Work, agents: Map<string, AgentLite>)
         const has = typed !== undefined && String(typed).trim() !== "";
         return {
           key: f.key,
+          type: f.type,
+          ...(f.hasDefault && f.defaultValue !== null ? { defaultText: typeof f.defaultValue === "object" ? JSON.stringify(f.defaultValue) : String(f.defaultValue) } : {}),
           required: f.required,
           hasDefault: f.hasDefault,
           description: f.description,
@@ -262,21 +288,28 @@ export function describe(id: string, work: Work, agents: Map<string, AgentLite>)
       .sort((a, b) => Number(b.required) - Number(a.required));
     const connected = s.mappings.some((m) => m.source !== null);
     if (i > 0 && available && !connected) warnings.push(`Step ${i + 1} (${name}) takes nothing from the steps before it: its inputs are all yours to fill.`);
-    return { stepId: s.stepId, position: i + 1, slug: s.slug, name, available, connected, fields, missing, holdCredits: agent?.holdCredits ?? null };
+    const priced = agent?.unitPlan ? stepPrice(agent.unitPlan, s.mappings, s.manual, agent.inputSchemaJson) : null;
+    if (priced?.problem) warnings.push(`Step ${i + 1} (${name}): ${priced.problem}`);
+    return { stepId: s.stepId, position: i + 1, slug: s.slug, name, available, connected, fields, missing, problem: priced?.problem ?? null, holdCredits: priced ? priced.credits : (agent?.holdCredits ?? null) };
   });
 
   const priced = steps.every((s) => s.holdCredits !== null);
   const maxCredits = steps.length && priced ? Math.round(steps.reduce((t, s) => t + (s.holdCredits as number), 0) * 100) / 100 : null;
-  const ready = steps.length > 0 && steps.every((s) => s.available && s.missing.length === 0);
+  const ready = steps.length > 0 && steps.every((s) => s.available && s.missing.length === 0 && !s.problem);
 
   const nameOf = (stepId: string) => steps.find((s) => s.stepId === stepId)?.name ?? stepId;
+  const optionalOf = (s: StepView) => s.fields.filter((f) => f.value === null && !f.missing && f.from?.kind !== "step");
+  const withAbout = steps.reduce((n, s) => n + s.missing.length + optionalOf(s).length, 0) <= DESCRIBED_FIELDS;
   const lines = steps.map((s) => {
     const fed = s.fields.filter((f) => f.from?.kind === "step");
     const set = s.fields.filter((f) => f.value !== null);
     const parts: string[] = [];
     if (fed.length) parts.push(`gets ${fed.map((f) => `${f.key} from ${nameOf((f.from as { stepId: string }).stepId)}`).join(", ")}`);
     if (set.length) parts.push(`set: ${set.map((f) => `${f.key}=${short(f.value as string, 40)}`).join(", ")}`);
-    if (s.missing.length) parts.push(`still needs: ${s.missing.join(", ")}`);
+    const needs = s.fields.filter((f) => f.missing);
+    if (needs.length) parts.push(`still needs: ${needs.map((f) => fieldHint(f, withAbout)).join(", ")}`);
+    const optional = optionalOf(s);
+    if (optional.length) parts.push(`optional, not set: ${optional.map((f) => fieldHint(f, withAbout)).join(", ")}`);
     return `${s.position}. ${s.name} (${s.stepId})${s.available ? "" : " [unavailable]"}${parts.length ? ": " + parts.join("; ") : ""}`;
   });
   const head = `Pipeline "${work.name}": ${steps.length} step${steps.length === 1 ? "" : "s"}${maxCredits !== null ? `, at most ${maxCredits} credits` : ""}.`;
@@ -328,7 +361,7 @@ export async function setInputsCore(db: PipelineDb, userId: string, args: { pipe
   const work = toWork(p);
   const step = work.steps.find((s) => s.stepId === args.stepId);
   if (!step) return fail("STEP_NOT_FOUND", `No step "${args.stepId}". Steps: ${stepList(work.steps)}.`);
-  const agents = await db.agentsBySlug(slugsOf(work));
+  const agents = await db.agentsBySlug(slugsOf(work), { price: true });
   const agent = agents.get(step.slug);
   if (!agent) return fail("AGENT_NOT_FOUND", "This step's agent no longer exists: replace the step first.");
 
@@ -360,6 +393,10 @@ export async function setInputsCore(db: PipelineDb, userId: string, args: { pipe
       }
     }
     next[f.path] = value;
+  }
+  if (agent.unitPlan && !problems.length) {
+    const tooMany = stepPrice(agent.unitPlan, step.mappings, next, agent.inputSchemaJson).problem;
+    if (tooMany) problems.push(tooMany.replace(/\.$/, ""));
   }
   if (problems.length) return fail("INVALID_VALUE", `${agent.name}: ${problems.join("; ")}.`);
   step.manual = next;
@@ -461,10 +498,12 @@ export async function runPayloadCore(db: PipelineReader, userId: string, pipelin
   if ("ok" in p) return p;
   const work = toWork(p);
   if (work.steps.length === 0) return fail("EMPTY", "This pipeline has no steps yet.");
-  const agents = await db.agentsBySlug(slugsOf(work));
+  const agents = await db.agentsBySlug(slugsOf(work), { price: true });
   const view = describe(p.id, work, agents);
   if (!view.ready) {
-    const why = view.steps.filter((s) => !s.available || s.missing.length).map((s) => (s.available ? `${s.name} needs ${s.missing.join(", ")}` : `${s.name} can't run right now`));
+    const why = view.steps
+      .filter((s) => !s.available || s.missing.length || s.problem)
+      .map((s) => (!s.available ? `${s.name} can't run right now` : s.missing.length ? `${s.name} needs ${s.missing.join(", ")}` : `${s.name}: ${s.problem!.replace(/\.$/, "")}`));
     return fail("NOT_READY", `Not ready to run: ${why.join("; ")}.`);
   }
   const steps: RunStep[] = work.steps.map((s) => ({
