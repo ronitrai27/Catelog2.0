@@ -195,7 +195,10 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
       );
     }
     setSent(true);
-    void chat.send(id, text);
+    // a busy server did not take the message: put it back so nothing has to be typed again
+    void chat.send(id, text).then((r) => {
+      if (r === "not_taken") setPrefill({ text, nonce: Date.now() });
+    });
   };
   // const [tooltipOpen, setTooltipOpen] = useState(false);
   // const hideTimerRef = useRef<NodeJS.Timeout | null>(null);

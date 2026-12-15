@@ -50,8 +50,8 @@ The last two tests ran soon after the 1,000-user test on the same servers, so th
 
 ## Fix next, in this order
 
-1. [ ] **Never lose memory.** When Postgres is busy, wait or return "busy, try again". Use temporary memory only in development. (`client/src/chef/graph.ts`, `ResilientSaver`)
-2. [ ] **Limit chats per server.** Accept about 100 at once and answer the rest with "busy, retry in a few seconds". This also protects the guard and the lock.
+1. [x] **Never lose memory silently.** `FALLBACK_TEMPORARY_MEMORY=false` (the default in production): Chef tries again, then says "Chef is busy, please try again".
+2. [x] **Limit chats per server.** `CHEF_MAX_CHATS_PER_SERVER=100`: the next user gets "Server is busy, please try again". Covered by unit tests. The load test with it was stopped early, so retest before launch and lower the number if "Chef is busy" errors appear.
 3. [ ] **Write less per message.** 36 transactions is too many. Save once at the end of a turn where nothing needs approval, and write logs in batches.
 4. [ ] **Connection pooler** (Neon pooled URL or PgBouncer), then raise the pool from 10 to about 25 per server and measure again.
 5. [ ] **Stop reading every agent.** `listForIndex`, `listForSearch` and `listFeatured` load the whole catalogue. Known from the code, not load tested.

@@ -257,7 +257,7 @@ export function useChefChat(chatId: string | null) {
     targetChatId: string,
     text: string,
     retryId?: string,
-  ): Promise<void> {
+  ): Promise<"not_taken" | void> {
     const id = retryId ?? crypto.randomUUID();
     // a retry reuses the id, so the message is neither duplicated here nor in Convex
     setLocal((l) =>
@@ -396,7 +396,17 @@ export function useChefChat(chatId: string | null) {
         return;
       }
       if (!res.ok || !res.body) {
-        const err = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+        const err = (await res.json().catch(() => null)) as { error?: string; detail?: string; code?: string } | null;
+        if (err?.code === "SERVER_BUSY" || err?.code === "MEMORY_BUSY") {
+          const busyText = err.error ?? "Server is busy, please try again.";
+          // a question already in the chat (Retry) stays there with its Retry button
+          if (retryId) return fail(busyText);
+          // a new one was refused before anything was saved: it leaves the chat and goes back into the input box
+          setLocal((l) => l.filter((m) => m.id !== id));
+          setTraces(({ [id]: _drop, ...rest }) => rest);
+          toast.warning(busyText, { description: "Your message is still in the box." });
+          return "not_taken";
+        }
         fail(err?.error ?? (res.status === 401 ? "Please sign in again." : "Couldn't reach the chef. Please try again."), err?.detail);
         return;
       }

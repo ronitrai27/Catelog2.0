@@ -9,6 +9,7 @@ import { instantNode } from "./instant/node";
 import { CFG } from "./config";
 import { getChefAgent } from "./heavy/agent";
 import { hitlNode } from "./hitl/node";
+import { temporaryMemoryAllowed, withRetries } from "./memory-fallback";
 
 /** The graph itself, independent of where checkpoints live (tests pass an in-memory saver). */
 export function buildChefGraph(checkpointer: BaseCheckpointSaver) {
@@ -46,15 +47,20 @@ export type ChefGraphInfo = {
 /** How long Postgres gets to answer at boot. */
 const PG_CONNECT_TIMEOUT_MS = CFG.pgConnectTimeoutMs;
 const isProd = () => process.env.NODE_ENV === "production";
-/** Memory checkpoints lose paused approvals and thread memory on restart: only allowed outside production unless forced. */
-const memoryAllowed = () => !isProd() || process.env.CHEF_ALLOW_MEMORY === "1";
+/** How often a call is tried before the user is told to try again (FALLBACK_TEMPORARY_MEMORY=false). Saving matters most. */
+const READ_TRIES = 2;
+const WRITE_TRIES = 3;
 
 const withTimeout = <T>(p: Promise<T>, ms: number, what: string) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} did not answer in ${ms}ms`)), ms))]);
 
 
 /**
- * A checkpointer that never blocks the chef: when Postgres cannot be reached (Neon waking up, a dropped socket, a
+ * What happens when Postgres does not answer, chosen by FALLBACK_TEMPORARY_MEMORY (memory-fallback.ts).
+ *
+ * false: the call is tried again, then fails with MemoryBusyError, so a chat is never forgotten silently.
+ *
+ * true: a checkpointer that never blocks the chef: when Postgres cannot be reached (Neon waking up, a dropped socket, a
  * timeout) the call is served from an in-memory saver instead of failing the whole turn, and Postgres is retried
  * after 20s. While degraded, history written to memory is lost on restart; the answer still comes.
  */
@@ -65,6 +71,8 @@ class ResilientSaver extends BaseCheckpointSaver {
     super(primary.serde);
   }
   private async run<T>(what: string, onPrimary: () => Promise<T>, onMemory: () => Promise<T>): Promise<T> {
+    // every checkpoint write is an upsert or "do nothing", so running one again is safe
+    if (!temporaryMemoryAllowed()) return withRetries(onPrimary, what === "read" || what === "list" ? READ_TRIES : WRITE_TRIES, isConnectionError);
     if (Date.now() >= this.downUntil) {
       try {
         return await onPrimary();
@@ -142,8 +150,8 @@ async function openSaver(): Promise<Saver> {
       fallbackReason = e instanceof Error ? e.message : String(e);
     }
   }
-  if (!memoryAllowed()) {
-    throw new Error(`[chef] Postgres checkpointer unavailable in production (${fallbackReason}). Set CHEF_ALLOW_MEMORY=1 to run without it.`);
+  if (!temporaryMemoryAllowed()) {
+    throw new Error(`[chef] Postgres checkpointer unavailable (${fallbackReason}). Set FALLBACK_TEMPORARY_MEMORY=true to run without it.`);
   }
   console.warn(
     `\n[chef] ⚠ USING IN-MEMORY CHECKPOINTS: ${fallbackReason}.\n` +

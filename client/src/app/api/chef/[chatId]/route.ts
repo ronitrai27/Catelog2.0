@@ -18,6 +18,7 @@ import { FAILED_NOTE, saveStoppedTurn, STOPPED_NOTE } from "@/chef/stop";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
 import { CFG } from "@/chef/config";
 import { Timing } from "@/chef/timing";
+import { takeSlot } from "@/chef/capacity";
 import { dropFrom } from "@/chef/rewind";
 import { acquireTurn, type TurnLease } from "@/chef/turns";
 import { ChatOutbox, type OutMessage } from "@/chef/outbox";
@@ -57,6 +58,9 @@ const sseHeaders = {
 /** The last turn of this chat is still saving its checkpoints: refused at once, the browser waits for /ready and resends. */
 const turnBusy = () =>
   Response.json({ error: "Still saving your last answer.", code: "TURN_BUSY" }, { status: 409, headers: { "Retry-After": "1" } });
+/** This server already writes as many answers as it can (CHEF_MAX_CHATS_PER_SERVER). Nothing was saved or counted. */
+const serverBusy = () =>
+  Response.json({ error: "Server is busy, please try again.", code: "SERVER_BUSY" }, { status: 503, headers: { "Retry-After": "5" } });
 const withTimeout = <T>(p: Promise<T>, ms: number, what: string) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms))]);
 const isDev = process.env.NODE_ENV !== "production";
@@ -113,7 +117,8 @@ function friendlyError(e: unknown): { message: string; code: string; detail?: st
   const status = (e as { status?: number; statusCode?: number } | null)?.status ?? (e as { statusCode?: number } | null)?.statusCode;
   const low = raw.toLowerCase();
   let out: { message: string; code: string };
-  if (status === 429 || /rate.?limit|quota|insufficient_quota|too many requests/.test(low))
+  if ((e as { code?: string } | null)?.code === "MEMORY_BUSY") out = { code: "MEMORY_BUSY", message: "Chef is busy, please try again." };
+  else if (status === 429 || /rate.?limit|quota|insufficient_quota|too many requests/.test(low))
     out = { code: "MODEL_BUSY", message: "The chef is getting too many requests right now. Please try again in a moment." };
   else if (status === 401 || status === 403 || /api key|unauthori[sz]ed|invalid_api_key|incorrect api key/.test(low))
     out = { code: "MODEL_AUTH", message: "The chef couldn't reach its AI provider (a configuration problem on our side). Please try again shortly." };
@@ -141,19 +146,23 @@ function instantParts(content: unknown): { text: string; reasoning: string } {
 
 type RouteContext = { params: Promise<{ chatId: string }> };
 
-type Turn = { lease: TurnLease | null; streaming: boolean };
+type Turn = { lease: TurnLease | null; slot: (() => void) | null; streaming: boolean };
+const giveBack = (turn: Turn) => {
+  turn.lease?.release();
+  turn.slot?.();
+};
 
 /** Every request gets a recorder for the audit and token tables; writing happens after the response. */
 export async function POST(req: Request, context: RouteContext) {
   const audit = new Recorder();
   return auditStore.run(audit, async () => {
-    // the chat's lock: the stream gives it back once everything is saved; any other way out gives it back here
-    const turn: Turn = { lease: null, streaming: false };
+    // the chat's lock and this server's slot: the stream gives them back once everything is saved; any other way out gives them back here
+    const turn: Turn = { lease: null, slot: null, streaming: false };
     let res: Response;
     try {
       res = await handle(req, context, audit, turn);
     } finally {
-      if (!turn.streaming) turn.lease?.release();
+      if (!turn.streaming) giveBack(turn);
     }
     if (!audit.deferred) {
       if (res.status >= 400) audit.event("rejected", { status: res.status });
@@ -197,6 +206,11 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder, t
   });
   const threadId = `${userId}:${chatId}`;
   const threadConfig = { configurable: { thread_id: threadId } };
+  // A full server says so before doing any work. Approval answers always get through: credits may already be held.
+  if (!isResume && !isRewind) {
+    turn.slot = takeSlot();
+    if (!turn.slot) return serverBusy();
+  }
   // Taken before the thread is read, on every server at once (Redis): two requests can never answer the same chat together.
   const lockP = acquireTurn(threadId);
   // what the graph runs with: the same thread, plus redacted LangSmith tracing and the chat id as the trace thread
@@ -283,7 +297,7 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder, t
     graph = await graphPromise;
   } catch (e) {
     console.error("[chef] graph unavailable:", e);
-    return Response.json({ error: "Chef is unavailable" }, { status: 503 });
+    return Response.json({ error: "Chef is busy, please try again.", code: "MEMORY_BUSY" }, { status: 503 });
   }
 
   let snap: Awaited<ReturnType<typeof graph.getState>>;
@@ -421,7 +435,7 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder, t
     async start(controller) {
       // until the graph has fully finished, this chat's next request gets 409 TURN_BUSY
       turn.streaming = true;
-      void turnDone.then(() => turn.lease?.release());
+      void turnDone.then(() => giveBack(turn));
       let closed = false;
       const send = (event: string, data: unknown) => {
         if (data && typeof data === "object") record(log, event, data as Record<string, unknown>);

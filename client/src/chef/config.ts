@@ -24,6 +24,8 @@ export const CFG = {
   /** Each guard classifier (Decisions) gets this long. */
   guardTimeoutMs,
   /** A failed Decisions call is tried once more with this long (same as the first try unless set). */
+  /** Answers one server writes at the same time; the next message gets "Server is busy" (capacity.ts). */
+  maxChats: Math.floor(num("CHEF_MAX_CHATS_PER_SERVER", 100)),
   /** The rate limiter's Redis may take this long; after that the request goes through. */
   rateLimitTimeoutMs: num("CHEF_RATELIMIT_TIMEOUT_MS", 1500),
   /** A new turn waits at most this long for a compaction still writing the thread. */

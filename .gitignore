@@ -58,6 +58,7 @@ wheels/
 .env.test.local
 .env.production.local
 *.env
+!.env.example
 
 # Testing & Coverage
 coverage/
