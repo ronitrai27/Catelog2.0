@@ -1,4 +1,5 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import type { AsyncLocalStorage } from "node:async_hooks";
+import { sharedStorage } from "../shared-storage";
 import { type Batch, writeBatch } from "./db";
 import { costUsd, type Usage } from "./pricing";
 import { redact, redactText } from "./redact";
@@ -136,7 +137,7 @@ export class Recorder {
   }
 }
 
-export const auditStore = new AsyncLocalStorage<Recorder>();
+export const auditStore: AsyncLocalStorage<Recorder> = sharedStorage("audit");
 
 /** Records a model call against the request that is running, if there is one. Never throws, never waits. */
 export function recordCall(c: ModelCall): void {

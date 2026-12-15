@@ -18,7 +18,8 @@ import { FAILED_NOTE, saveStoppedTurn, STOPPED_NOTE } from "@/chef/stop";
 import { findAgents, isReferenceOnly } from "@/chef/tools/find-agents";
 import { CFG } from "@/chef/config";
 import { Timing } from "@/chef/timing";
-import { beginTurn, isTurnSaving } from "@/chef/turns";
+import { dropFrom } from "@/chef/rewind";
+import { acquireTurn, type TurnLease } from "@/chef/turns";
 import { ChatOutbox, type OutMessage } from "@/chef/outbox";
 import { parseTestFault } from "@/chef/testing";
 import { flushTraces, traceMetadata, tracingCallbacks } from "@/chef/tracing";
@@ -140,11 +141,20 @@ function instantParts(content: unknown): { text: string; reasoning: string } {
 
 type RouteContext = { params: Promise<{ chatId: string }> };
 
+type Turn = { lease: TurnLease | null; streaming: boolean };
+
 /** Every request gets a recorder for the audit and token tables; writing happens after the response. */
 export async function POST(req: Request, context: RouteContext) {
   const audit = new Recorder();
   return auditStore.run(audit, async () => {
-    const res = await handle(req, context, audit);
+    // the chat's lock: the stream gives it back once everything is saved; any other way out gives it back here
+    const turn: Turn = { lease: null, streaming: false };
+    let res: Response;
+    try {
+      res = await handle(req, context, audit, turn);
+    } finally {
+      if (!turn.streaming) turn.lease?.release();
+    }
     if (!audit.deferred) {
       if (res.status >= 400) audit.event("rejected", { status: res.status });
       after(() => audit.flush());
@@ -153,7 +163,7 @@ export async function POST(req: Request, context: RouteContext) {
   });
 }
 
-async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
+async function handle(req: Request, { params }: RouteContext, audit: Recorder, turn: Turn) {
   const t0 = performance.now();
   const ms = () => Math.round(performance.now() - t0);
   const { chatId } = await params;
@@ -187,7 +197,8 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
   });
   const threadId = `${userId}:${chatId}`;
   const threadConfig = { configurable: { thread_id: threadId } };
-  if (isTurnSaving(threadId)) return turnBusy(); // early out: nothing below has run yet
+  // Taken before the thread is read, on every server at once (Redis): two requests can never answer the same chat together.
+  const lockP = acquireTurn(threadId);
   // what the graph runs with: the same thread, plus redacted LangSmith tracing and the chat id as the trace thread
   const runConfig = { ...threadConfig, recursionLimit: CFG.recursionLimit, callbacks: tracingCallbacks(), metadata: traceMetadata(chatId), tags: ["catelog-chef"] };
   // Everything before the stream opens runs side by side, each with a timeout, so the browser hears back fast.
@@ -202,6 +213,8 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
   // the thread is loaded while the limiter answers; a compaction still writing this thread gets a few seconds first
   const stateP = graphPromise.then(async (g) => {
     const t = ms();
+    turn.lease = await timing.span("🔒", "lock", () => lockP, 20);
+    if (!turn.lease) return null;
     await timing.span("⏳", "compact-wait", () => waitForCompaction(threadId, CFG.compactWaitMs), 20);
     const snap = await timing.span("🧵", "state", () => g.getState(threadConfig)); // no timeout: a slow database must not cost the user their answer
     tStateMs = ms() - t;
@@ -212,6 +225,8 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
   const budgetP = isResume || isRewind ? Promise.resolve(null) : budgetFor(userId);
   const [limited, budget] = await Promise.all([limitP, budgetP]);
   timing.add("🚦", "limit", tLimitMs, 5);
+  turn.lease = await lockP; // before any return below, so it is always given back
+  if (!turn.lease) return turnBusy();
   if (limited) return limited;
   if (budget && isOver(budget)) {
     recordEvent("budget_blocked", { used: budget.used, limit: budget.limit });
@@ -273,7 +288,9 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
 
   let snap: Awaited<ReturnType<typeof graph.getState>>;
   try {
-    snap = await stateP;
+    const loaded = await stateP;
+    if (!loaded) return turnBusy();
+    snap = loaded;
   } catch (e) {
     console.error(`[chef] chat=${chatId} loading the thread failed:`, e);
     const f = friendlyError(e);
@@ -313,7 +330,7 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
         if (before) {
           // a new head checkpoint copied from that state; "hitl" leads to END, so nothing is left to run
           await graph.updateState(before.config, { proposal: null }, "hitl");
-        } else {
+        } else if (!(await dropFrom(graph, threadConfig, history[0].values as { messages?: BaseMessage[]; summary?: string }, target))) {
           // it was the first message: start the thread over
           const saver = graph.checkpointer as { deleteThread?: (id: string) => Promise<void> } | undefined;
           await saver?.deleteThread?.(threadId);
@@ -380,10 +397,6 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
     preGuard.catch(() => {});
   }
   const tReady = ms();
-  // Checked again right before the stream starts (nothing awaits between here and beginTurn below), so two requests
-  // that passed the early check cannot both start. Nothing has been saved for this request yet.
-  if (isTurnSaving(threadId)) return turnBusy();
-
   // 1. Save the user's message in the background. Nothing below waits for it.
   if (!isResume) outbox.push({ messageId, role: "user", kind: "text", text: rawText, createdAt: Date.now() });
 
@@ -406,7 +419,9 @@ async function handle(req: Request, { params }: RouteContext, audit: Recorder) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      beginTurn(threadId, turnDone); // until the graph has fully finished, this chat's next request gets 409 TURN_BUSY
+      // until the graph has fully finished, this chat's next request gets 409 TURN_BUSY
+      turn.streaming = true;
+      void turnDone.then(() => turn.lease?.release());
       let closed = false;
       const send = (event: string, data: unknown) => {
         if (data && typeof data === "object") record(log, event, data as Record<string, unknown>);

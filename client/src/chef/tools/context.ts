@@ -1,4 +1,5 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import type { AsyncLocalStorage } from "node:async_hooks";
+import { sharedStorage } from "../shared-storage";
 import type { ConvexHttpClient } from "convex/browser";
 import type { GuardSignals } from "../guard/router";
 import type { FindAgentsResult } from "./find-agents";
@@ -25,7 +26,7 @@ export function createGuardGate(): GuardGate {
  * The abort signal of the tool attempt that is running now. It fires when the attempt times out or the user stops the
  * turn, so a tool that is between steps can stop instead of finishing work nobody is waiting for.
  */
-export const toolSignal = new AsyncLocalStorage<AbortSignal>();
+export const toolSignal: AsyncLocalStorage<AbortSignal> = sharedStorage("toolSignal");
 
 export type ToolStatus = "queued" | "running" | "done" | "error";
 
@@ -123,4 +124,4 @@ export type ChefRequest = {
   turn: { step: number; modeChanged?: boolean; runNote?: Promise<string>; pipelineNote?: Promise<string>; noReasoning?: boolean; toolCalls?: number; tier?: "heavy" | "instant"; forceHeavy?: boolean; modelErrors?: string[]; proposing?: boolean; changed?: { skills?: string[]; mode?: Mode }; shown?: ShownAgents };
 };
 
-export const chefRequest = new AsyncLocalStorage<ChefRequest>();
+export const chefRequest: AsyncLocalStorage<ChefRequest> = sharedStorage("request");

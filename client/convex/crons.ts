@@ -25,4 +25,7 @@ crons.interval("release-creator-earnings", { hours: 1 }, internal.revenue.releas
 // Skills leave the 48-hour review window and become fully published
 crons.interval("promote-reviewed-skills", { hours: 1 }, internal.skills.promoteReviewed);
 
+// Old run event feeds and answered MCP requests (kept 30 days). Chef's own memory is cleaned by /api/cron/chef-cleanup
+crons.interval("purge-old-data", { hours: 24 }, internal.cleanup.purgeOld, {});
+
 export default crons;
