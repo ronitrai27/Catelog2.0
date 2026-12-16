@@ -782,7 +782,7 @@ export default function OfferSection() {
         >
           <h2 className="mt-3 font-display text-4xl leading-[1.05] tracking-tight text-foreground md:text-5xl">
             See What Catelog Has to{" "}
-            <HeadingEnd shape="cloud" face="happy" tilt={-5}>
+            <HeadingEnd shape="cloud" face="squint" tilt={-5}>
               Offer
             </HeadingEnd>
           </h2>

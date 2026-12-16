@@ -16,6 +16,7 @@ import {
   COLOR_IDS,
   FACE_IDS,
   Mascot,
+  MascotEyes,
   SHAPE_IDS,
   colorLabel,
   encodeMascot,
@@ -25,6 +26,7 @@ import {
   randomMascot,
   shapeLabel,
   swatchBackground,
+  tintBackground,
   type MascotConfig,
 } from "./mascot";
 import { ACCEPT, uploadLogoFile } from "./logo-upload";
@@ -67,7 +69,7 @@ export function LogoDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // The mascot's face follows the cursor.
+  // The mascot's eyes follow the cursor.
   useEffect(() => {
     if (!open || tab !== "mascot") return;
     const onMove = (e: PointerEvent) => {
@@ -111,10 +113,10 @@ export function LogoDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-md gap-5 p-6">
+      <DialogContent className={`max-h-[92dvh] gap-5 overflow-y-auto p-6 ${tab === "mascot" ? "sm:max-w-2xl" : "sm:max-w-md"}`}>
         <DialogHeader>
           <DialogTitle>Agent logo</DialogTitle>
-          <DialogDescription>Pick a mascot for your agent, or upload your own image.</DialogDescription>
+          <DialogDescription>Pick a mascot, its eyes and its background, or upload your own image.</DialogDescription>
         </DialogHeader>
 
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-sm">
@@ -139,76 +141,78 @@ export function LogoDialog({
         </div>
 
         {tab === "mascot" ? (
-          <div className="flex flex-col gap-5">
-            <div className="relative flex items-center justify-center rounded-xl bg-[#f8f7f4] py-5">
-              <div ref={previewRef} className="size-36">
+          <div className="grid gap-6 sm:grid-cols-[200px_1fr]">
+            <div className="flex flex-col gap-3">
+              <div ref={previewRef} className="mx-auto size-48 sm:size-[200px]">
                 <Mascot {...cfg} look={look} />
               </div>
-              <button
-                type="button"
-                onClick={() => setCfg(randomMascot())}
-                className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-              >
-                <Shuffle className="size-3" />
+              <Button variant="outline" disabled={busy} onClick={() => setCfg(randomMascot())}>
+                <Shuffle className="size-3.5" />
                 Surprise me
-              </button>
+              </Button>
+              <Button disabled={busy} onClick={() => void save(encodeMascot(cfg))} className="sm:mt-auto">
+                {busy && <Loader2 className="size-4 animate-spin" />}
+                Use this mascot
+              </Button>
             </div>
 
-            <Section label="Shape">
-              <div className="grid grid-cols-8 gap-2">
-                {SHAPE_IDS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    title={shapeLabel(s)}
-                    aria-label={shapeLabel(s)}
-                    onClick={() => set({ shape: s })}
-                    className={`aspect-square rounded-lg bg-[#f8f7f4] p-1 transition-shadow cursor-pointer ${ring(cfg.shape === s)}`}
-                  >
-                    <Mascot {...cfg} shape={s} face="dot" animated={false} />
-                  </button>
-                ))}
-              </div>
-            </Section>
+            <div className="flex min-w-0 flex-col gap-5">
+              <Section label="Mascot">
+                <div className="grid grid-cols-4 gap-3">
+                  {SHAPE_IDS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      title={shapeLabel(s)}
+                      aria-label={shapeLabel(s)}
+                      aria-pressed={cfg.shape === s}
+                      onClick={() => set({ shape: s })}
+                      className={`aspect-square rounded-[28%] transition-shadow cursor-pointer ${
+                        cfg.shape === s ? ring(true) : "hover:ring-2 hover:ring-foreground/20 hover:ring-offset-2 hover:ring-offset-popover"
+                      }`}
+                    >
+                      <Mascot {...cfg} shape={s} animated={false} look={look} />
+                    </button>
+                  ))}
+                </div>
+              </Section>
 
-            <Section label="Face">
-              <div className="grid grid-cols-6 gap-2">
-                {FACE_IDS.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    title={faceLabel(f)}
-                    aria-label={faceLabel(f)}
-                    onClick={() => set({ face: f })}
-                    className={`aspect-square rounded-full p-1 transition-shadow cursor-pointer ${ring(cfg.face === f)}`}
-                    style={{ background: swatchBackground(cfg.color) }}
-                  >
-                    <Mascot {...cfg} face={f} faceOnly animated={false} />
-                  </button>
-                ))}
-              </div>
-            </Section>
+              <Section label="Eyes">
+                <div className="grid grid-cols-5 gap-2">
+                  {FACE_IDS.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      title={faceLabel(f)}
+                      aria-label={faceLabel(f)}
+                      aria-pressed={cfg.face === f}
+                      onClick={() => set({ face: f })}
+                      className={`h-11 rounded-full p-1 transition-shadow cursor-pointer ${ring(cfg.face === f)}`}
+                      style={{ background: tintBackground(cfg.color) }}
+                    >
+                      <MascotEyes face={f} color={cfg.color} />
+                    </button>
+                  ))}
+                </div>
+              </Section>
 
-            <Section label="Colour">
-              <div className="flex flex-wrap gap-2.5">
-                {COLOR_IDS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    title={colorLabel(c)}
-                    aria-label={colorLabel(c)}
-                    onClick={() => set({ color: c })}
-                    className={`size-7 rounded-full transition-shadow cursor-pointer ${ring(cfg.color === c)}`}
-                    style={{ background: swatchBackground(c) }}
-                  />
-                ))}
-              </div>
-            </Section>
-
-            <Button disabled={busy} onClick={() => void save(encodeMascot(cfg))}>
-              {busy && <Loader2 className="size-4 animate-spin" />}
-              Use this mascot
-            </Button>
+              <Section label="Background">
+                <div className="grid grid-cols-6 gap-2.5 sm:grid-cols-12 sm:gap-1.5">
+                  {COLOR_IDS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      title={colorLabel(c)}
+                      aria-label={colorLabel(c)}
+                      aria-pressed={cfg.color === c}
+                      onClick={() => set({ color: c })}
+                      className={`aspect-square w-full max-w-7 justify-self-center rounded-full transition-shadow cursor-pointer ${ring(cfg.color === c)}`}
+                      style={{ background: swatchBackground(c) }}
+                    />
+                  ))}
+                </div>
+              </Section>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-4">

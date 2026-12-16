@@ -84,7 +84,7 @@ export default function HowItWorks() {
         >
           <h2 className="font-display text-4xl leading-[1.05] tracking-tight text-foreground md:text-5xl">
             How Catelog Marketplace{" "}
-            <HeadingEnd shape="blob" face="happy" tilt={-5}>works</HeadingEnd>
+            <HeadingEnd shape="puff" face="sparkle" tilt={-5}>works</HeadingEnd>
           </h2>
           <p className="mt-4 max-w-xl text-base text-muted-foreground md:text-lg">
             Understand it in 4 simple steps, whether you are here to buy or to build.

@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { PixelStatus, type ChefPhase } from "./chef-pixel-status";
 import { LiveMeter, type TokenMeter } from "./chef-token-meter";
 import { Tip } from "./tip";
+import { ChefMascot } from "./chef-mascot/chef-mascot";
 import { motion } from "framer-motion";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { ComposerLoader } from "@/components/application/composer-loader/composer-loader";
@@ -19,9 +20,12 @@ export function ChefBottomInput({
   prefill,
   wide = false,
   phase = null,
+  chefHidden = false,
 }: {
   /** The chef's live status (thinking / responding / building): a small animated icon at the start of the input. */
   phase?: ChefPhase | null;
+  /** Chef ducks behind the bar: while it answers, or when the user scrolls up to read. */
+  chefHidden?: boolean;
   /** Split view: the composer fills its column instead of a centred max width. */
   wide?: boolean;
   onSubmit: (text: string) => void;
@@ -69,8 +73,9 @@ export function ChefBottomInput({
           <LiveMeter meter={meter} />
         </div>
       )}
+      <div className={`relative ${wide ? "w-full" : "mx-auto max-w-3xl"}`}>
+      <ChefMascot hidden={chefHidden} scale={30} className="right-14" />
       <ComposerLoader
-        className={wide ? "w-full" : "mx-auto max-w-3xl"}
         colors={["#ddd6fe", "#8b7cf6", "#6d5ef0", "#c4b5fd"]}
         speed={6.5}
         arc={120}
@@ -143,6 +148,7 @@ export function ChefBottomInput({
           )}
         </div>
       </ComposerLoader>
+      </div>
     </motion.div>
   );
 }

@@ -373,7 +373,7 @@ export default function SecuritySection() {
         >
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-indigo-500">Security architecture</p>
           <h2 className="mt-3 font-display text-4xl leading-[1.05] tracking-tight text-foreground md:text-5xl">
-            Secure by <HeadingEnd shape="shield" face="cool" tilt={6}>Design</HeadingEnd>
+            Secure by <HeadingEnd shape="storm" face="googly" tilt={6}>Design</HeadingEnd>
           </h2>
           <p className="mt-4 text-base text-muted-foreground md:text-lg">
             Every run passes through six layers before a single credit moves.

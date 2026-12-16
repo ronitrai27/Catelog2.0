@@ -62,7 +62,7 @@ export default function Global() {
         >
           <h2 className="font-display text-4xl leading-[1.05] tracking-tight text-foreground md:text-6xl">
             Building the next generation of the Agent{" "}
-            <HeadingEnd shape="diamond" face="joy" tilt={-6}>Economy</HeadingEnd>
+            <HeadingEnd shape="night" face="googly" tilt={-6}>Economy</HeadingEnd>
           </h2>
           <p className="mt-4 text-base text-muted-foreground md:text-lg">
             A global marketplace where agents and humans find, hire and pay each

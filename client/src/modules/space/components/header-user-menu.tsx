@@ -21,14 +21,18 @@ import {
   Sun,
   Moon,
   Laptop,
+  Clapperboard,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { Switch } from "@/components/ui/switch";
+import { useAnimations } from "@/hooks/use-animations";
 import { LogoutDialog } from "@/modules/space/components/logout-dialog";
 
 export function HeaderUserMenu() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
   const { theme, setTheme } = useTheme();
+  const [animations, setAnimations] = useAnimations();
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [isGuest, setIsGuest] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -179,6 +183,22 @@ export function HeaderUserMenu() {
               <Laptop className="size-3.5" />
               <span>System</span>
             </button>
+          </div>
+
+          {/* Off keeps the mascots still, for slower devices */}
+          <DropdownMenuSeparator />
+          <div
+            className="flex items-center gap-2.5 px-2 py-1.5 text-xs"
+            title="Turn off on slower devices: the mascots stay still"
+          >
+            <Clapperboard className="size-4 text-muted-foreground" />
+            <span className="flex-1">Load animations</span>
+            <Switch
+              size="sm"
+              aria-label="Load animations"
+              checked={animations}
+              onCheckedChange={setAnimations}
+            />
           </div>
 
           <DropdownMenuSeparator />

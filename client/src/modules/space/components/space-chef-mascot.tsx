@@ -2,8 +2,9 @@
 
 import { useState, useRef, useEffect } from "react";
 // import { Mascot } from "page-mascot"; // mascot disabled for a more professional look
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import { ChefBottomInput } from "./chef-bottom-input";
+import { ChefMascot } from "./chef-mascot/chef-mascot";
 import { useRouter } from "next/navigation";
 import { ChefMessages, chefPhase, useChefChat, type ChatMsg } from "./chef-chat";
 import { PipelinePanelContext } from "./chef-pipeline-context";
@@ -107,17 +108,20 @@ function Fade({
   show,
   children,
   delay = 0,
+  overflow = false,
 }: {
   show: boolean;
   children: React.ReactNode;
   /** Seconds to wait before the entrance animation, for a staggered reveal. */
   delay?: number;
+  /** Let content reach outside the box (Chef sits above the input bar). */
+  overflow?: boolean;
 }) {
   return (
     <AnimatePresence>
       {show && (
         <motion.div
-          className="flex w-full flex-col items-center overflow-hidden"
+          className={`flex w-full flex-col items-center ${overflow ? "relative z-10" : "overflow-hidden"}`}
           initial={{ opacity: 0, y: 14 }}
           animate={{
             opacity: 1,
@@ -137,12 +141,20 @@ function Fade({
   );
 }
 
+/** Chef on the start screen's input bar: ducks behind it as the bar fades away. */
+function HomeChef() {
+  const present = useIsPresent();
+  return <ChefMascot hidden={!present} scale={34} className="right-3" />;
+}
+
 export function SpaceChefMascot({ chatId }: { chatId?: string }) {
   const [sent, setSent] = useState(!!chatId);
   const [activeChatId, setActiveChatId] = useState<string | null>(
     chatId ?? null,
   );
   const chat = useChefChat(activeChatId);
+  // scrolled up to read: Chef ducks so nothing is covered
+  const [scrolledUp, setScrolledUp] = useState(false);
   // the pipeline panel on the right (opens with Chef's pipeline card; collapses the sidebar while open)
   const messageIds = chat.messages.map((m) => m.id);
   const pipe = usePipelineHost(activeChatId, messageIds, chat.blocks);
@@ -296,7 +308,14 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
     <PipelinePanelContext.Provider value={pipe.ctx}>
     <div className="relative flex h-full w-full min-h-0 flex-row">
     <div className="relative flex h-full min-w-[340px] flex-1 flex-col select-none">
-      <div className="flex-1 min-h-0 flex flex-col overflow-y-auto px-4 py-4 md:py-6 2xl:py-14 scrollbar-thin">
+      <div
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setScrolledUp(el.scrollHeight - el.clientHeight - el.scrollTop > 60);
+        }}
+        // the space under the last reply is where Chef sits
+        className={`flex-1 min-h-0 flex flex-col overflow-y-auto px-4 pt-4 md:pt-6 2xl:pt-14 scrollbar-thin ${sent ? "pb-24" : "pb-4 md:pb-6 2xl:pb-14"}`}
+      >
         <motion.div
           layout
           className={`w-full flex flex-col items-center ${split ? "" : "max-w-4xl 2xl:max-w-5xl mx-auto"} ${sent ? "mt-0 flex-1" : "my-auto"}`}
@@ -370,13 +389,14 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
             </div>
           </motion.div>
 
-          <Fade show={!sent} delay={0.24}>
+          <Fade show={!sent} delay={0.24} overflow>
             {/* Ultra-slim Linear-Style Input Bar */}
             <div
-              className={`relative w-full mb-5 mt-4 transition-[max-width] duration-1000 ease-in-out ${
+              className={`relative w-full mb-5 mt-4 max-sm:mt-24 transition-[max-width] duration-1000 ease-in-out ${
                 promptInput.length > 0 ? "max-w-3xl" : "max-w-2xl"
               }`}
             >
+              <HomeChef />
               {/* Outer ring (Cloudflare-style) */}
               {/* Outer ring: grey border, rounded-md */}
               <div className="relative rounded-md! border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900/40 p-1.5 transition-colors duration-200 focus-within:border-neutral-400 dark:focus-within:border-neutral-500">
@@ -449,6 +469,7 @@ export function SpaceChefMascot({ chatId }: { chatId?: string }) {
           meter={chat.meter}
           prefill={prefill}
           wide={split}
+          chefHidden={chat.busy || scrolledUp}
           phase={chefPhase(chat.messages, chat.blocks, chat.busy)}
           lockedReason={
             chat.openProposal

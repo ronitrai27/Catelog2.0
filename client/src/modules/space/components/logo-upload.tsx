@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Camera, Upload } from "lucide-react";
 import { AgentLogo } from "./agent-logo";
 import { LogoDialog } from "./logo-dialog";
+import { isMascotUrl } from "./mascot";
 
 /** Logos are square: 256x256 covers the 40px UI slots at 2x+ and matches the square icons in /public. */
 const LOGO_SIZE = 256;
@@ -80,7 +81,7 @@ export function LogoUpload({
         className="group relative shrink-0 rounded-lg cursor-pointer"
       >
         <AgentLogo name={name} logoUrl={logoUrl} className={className} />
-        <span className="absolute inset-0 rounded-lg bg-black/45 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+        <span className={`absolute inset-0 ${isMascotUrl(logoUrl) ? "rounded-[30%]" : "rounded-lg"} bg-black/45 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity`}>
           <Camera className="size-4" />
         </span>
         {showBadge && (

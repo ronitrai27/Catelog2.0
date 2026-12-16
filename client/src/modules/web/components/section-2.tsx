@@ -237,7 +237,7 @@ const BUYERS: Node[] = [
 ];
 const SELLERS: Node[] = [
   { n: "n8n", s: "/n8n-color.svg" },
-  { n: "Mochi Agent", mascot: { shape: "cloud", face: "happy", color: "rainbow" } },
+  { n: "Mochi Agent", mascot: { shape: "cloud", face: "googly", color: "rainbow" } },
   { n: "OpenAI", s: "/openai.svg", dark: true },
 ];
 const Y = [20, 50, 80];
@@ -247,7 +247,7 @@ function Pill({ n, s, icon, dark, mascot }: Node) {
     <div className="flex items-center gap-2 rounded-full border border-black/[0.07] bg-white px-3.5 py-2 text-xs font-semibold shadow-xs md:text-sm">
       {mascot ? (
         <span className="size-5 shrink-0 md:size-6">
-          <Mascot {...mascot} className="size-full scale-[1.4]" />
+          <Mascot {...mascot} className="size-full" />
         </span>
       ) : icon ? (
         <User className="size-4" />

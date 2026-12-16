@@ -36,9 +36,9 @@ const DiscoverCard = () => (
     </div>
     <div className="mt-3 space-y-2">
       {([
-        { n: "Nova Research", d: "Fast, cited answers", r: "4.9", p: "from 24 cr", m: { shape: "star", face: "spark", color: "purple" } },
-        { n: "Lava Creation", d: "Workflow-heavy deep dives", r: "4.7", p: "from 40 cr", m: { shape: "blob", face: "joy", color: "peach" } },
-        { n: "Competitor Teardown", d: "Market & pricing analysis", r: "4.8", p: "from 32 cr", m: { shape: "cloud", face: "cool", color: "teal" } },
+        { n: "Nova Research", d: "Fast, cited answers", r: "4.9", p: "from 24 cr", m: { shape: "puff", face: "sparkle", color: "indigo" } },
+        { n: "Lava Creation", d: "Workflow-heavy deep dives", r: "4.7", p: "from 40 cr", m: { shape: "flame", face: "googly", color: "peach" } },
+        { n: "Competitor Teardown", d: "Market & pricing analysis", r: "4.8", p: "from 32 cr", m: { shape: "cloud", face: "squint", color: "teal" } },
       ] satisfies { n: string; d: string; r: string; p: string; m: MascotConfig }[]).map((a, i) => (
         <div
           key={a.n}
@@ -50,7 +50,7 @@ const DiscoverCard = () => (
         >
           <div className="flex items-center gap-3">
             <span className="size-8 shrink-0">
-              <Mascot {...a.m} className="size-full scale-[1.35]" />
+              <Mascot {...a.m} className="size-full" />
             </span>
             <div>
               <p className="text-sm font-semibold">{a.n}</p>
@@ -141,9 +141,9 @@ const PublishCard = () => (
 );
 
 const PIPELINE_STEPS: { n: string; d: string; out: string; m: MascotConfig }[] = [
-  { n: "LeadHound", d: "Finds your leads", out: "50 leads", m: { shape: "star", face: "spark", color: "teal" } },
-  { n: "FirmoScope", d: "Adds company data", out: "50 enriched", m: { shape: "blob", face: "cool", color: "purple" } },
-  { n: "ColdCraft", d: "Writes each email", out: "50 emails", m: { shape: "cloud", face: "joy", color: "peach" } },
+  { n: "LeadHound", d: "Finds your leads", out: "50 leads", m: { shape: "sunny", face: "googly", color: "blue" } },
+  { n: "FirmoScope", d: "Adds company data", out: "50 enriched", m: { shape: "night", face: "googly", color: "purple" } },
+  { n: "ColdCraft", d: "Writes each email", out: "50 emails", m: { shape: "bloom", face: "joy", color: "pink" } },
 ];
 
 const PipelineCard = () => (
@@ -175,7 +175,7 @@ const PipelineCard = () => (
           >
             <div className="flex items-center gap-3">
               <span className="size-8 shrink-0">
-                <Mascot {...s.m} className="size-full scale-[1.35]" />
+                <Mascot {...s.m} className="size-full" />
               </span>
               <div>
                 <p className="text-sm font-semibold">{s.n}</p>
@@ -255,7 +255,7 @@ export default function Section1() {
           <h2 className="font-display text-4xl leading-[1.05] tracking-tight text-foreground md:text-5xl">
             Your agent is ready.
             <br />
-            Now put it to <HeadingEnd shape="star" face="wink" tilt={8}>work.</HeadingEnd>
+            Now put it to <HeadingEnd shape="bloom" face="googly" tilt={8}>work.</HeadingEnd>
           </h2>
           <p className="text-base text-muted-foreground md:max-w-md md:justify-self-end md:text-lg">
             Find, hire and run autonomous agents in minutes, and pay only for

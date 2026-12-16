@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Mascot, parseMascot } from "./mascot";
 
 /**
- * Agent logo: an animated mascot (`logoUrl` of the form `mascot:shape.face.color`), an uploaded image,
+ * Agent logo: an animated mascot (`logoUrl` of the form `mascot:character.eyes.color`), an uploaded image,
  * or the first letter of the agent's name when none is set (or it fails to load).
  */
 export function AgentLogo({
@@ -22,11 +22,11 @@ export function AgentLogo({
   const mascot = parseMascot(logoUrl);
   const showImage = !mascot && !!logoUrl && failed !== logoUrl;
 
-  // Mascots get no box: they sit directly on the page, scaled up past their slot.
+  // Mascots are a finished tile: no box around them.
   if (mascot) {
     return (
       <span className={`relative flex items-center justify-center shrink-0 ${className}`}>
-        <Mascot {...mascot} animated={animated} className="size-full scale-[1.45] origin-center" />
+        <Mascot {...mascot} animated={animated} className="size-full" />
       </span>
     );
   }

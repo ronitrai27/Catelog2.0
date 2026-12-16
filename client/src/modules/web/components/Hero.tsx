@@ -1,6 +1,8 @@
 "use client";
 
-import { HeadingEnd } from "./HeadingMascot";
+import { MascotStack } from "./HeadingMascot";
+import { ChefMascot } from "@/modules/space/components/chef-mascot/chef-mascot";
+import { useIsMobile } from "@/hooks/use-mobile";
 import SiteNav from "./SiteNav";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
@@ -21,6 +23,7 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
   // the landing page is always light; the preview shows the dark app only when the visitor asks for it
   const [dark, setDark] = useState(false);
   const [slide, setSlide] = useState(0);
+  const isMobile = useIsMobile();
 
   return (
     <div className="nexora-hero-root h-screen w-full overflow-y-auto overflow-x-hidden bg-white select-none font-body">
@@ -109,16 +112,10 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
           >
             <span className="block">
               Your Agent{" "}
-              <HeadingEnd
-                shape="cloud"
-                face="joy"
-                color="purple"
-                size="1.1em"
-                tilt={-6}
-                glow="rgba(167,139,250,0.45)"
-              >
+              <span className="whitespace-nowrap">
                 Economy
-              </HeadingEnd>
+                <MascotStack />
+              </span>
             </span>
             <span className="block mt-1">Unleashed</span>
           </motion.h1>
@@ -177,8 +174,10 @@ export default function Hero({ children }: { children?: React.ReactNode }) {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.5, ease: "easeOut" }}
-            className="mt-8 w-full max-w-5xl shrink-0"
+            className="relative mt-20 w-full max-w-5xl shrink-0 md:mt-8"
           >
+            {/* Chef holds on to the top right of the preview */}
+            <ChefMascot showcase scale={isMobile ? 28 : 46} className="right-1 md:right-4" />
             <div className="dashboard-glass rounded-2xl p-3 md:p-4">
               {/* every screenshot stacked, so switching cross-fades without a jump; the first sizes the box */}
               <div className="relative overflow-hidden rounded-xl border border-black/[0.06] shadow-sm">

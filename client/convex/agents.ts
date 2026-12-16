@@ -135,7 +135,7 @@ function planToMicros(plan: PricingPlan) {
 
 function cleanLogoUrl(url: string | undefined) {
   if (!url) return undefined;
-  // Mascot logos are stored as `mascot:<shape>.<face>.<color>` and rendered client-side.
+  // Mascot logos are stored as `mascot:<character>.<eyes>.<color>` and rendered client-side.
   if (/^mascot:[a-z-]{2,20}\.[a-z-]{2,20}\.[a-z-]{2,20}$/.test(url)) return url;
   if (!/^https:\/\/[^\s]+\.png$/i.test(url) || url.length > 300) {
     throw new Error("Invalid logo URL.");
