@@ -3,7 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
- * "Load animations" preference (account menu): on by default; off keeps the mascots still, for slower devices.
+ * "Load animations" preference (account menu): on by default; off hides Chef and keeps the agent mascots still, for slower devices.
  * Until someone picks, it follows the system's reduced-motion setting. Kept per browser.
  */
 const KEY = "catelog_animations";

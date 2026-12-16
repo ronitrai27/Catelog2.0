@@ -1,8 +1,9 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import Link from "next/link";
@@ -105,13 +106,13 @@ export function SkillsView() {
   };
 
   const skills = useQuery(api.skills.listMine) as SkillRow[] | undefined;
-  const remove = useMutation(api.skills.remove);
+  const remove = useListingMutation(api.skills.remove);
   const loading = skills === undefined;
   const has = !!skills && skills.length > 0;
 
   const onRemove = (s: SkillRow) => {
     if (!window.confirm(`Remove "${s.name}" from the marketplace?`)) return;
-    toast.promise(remove({ skillId: s._id }), {
+    toast.promise(remove({ skillId: s._id }, s.slug), {
       loading: "Removing…",
       success: "Skill removed",
       error: "Couldn't remove the skill.",

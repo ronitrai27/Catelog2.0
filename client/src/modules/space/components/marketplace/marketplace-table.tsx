@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   columnFilteringFeature,
@@ -52,11 +51,12 @@ import { AGENT_TAGS, tagById } from "@/lib/agent-tags";
 import { SKILL_CATEGORIES } from "@/lib/skill-meta";
 import { tagIcon } from "@/lib/tag-icons";
 import { SkillLogo } from "../skills/skill-logo";
-import { api } from "../../../../../convex/_generated/api";
+import type { api } from "../../../../../convex/_generated/api";
 import { AgentLogo } from "../agent-logo";
 import { ModelLogos } from "../agent-card";
 
 type AgentRow = FunctionReturnType<typeof api.agents.listMarketplace>[number];
+type SkillRow = FunctionReturnType<typeof api.skills.listMarketplace>[number];
 /** Agents and skills share one grid. Skills carry `skill` and use category ids in `tags`. */
 type Row = AgentRow & { skill?: { logoColor: string; underReview: boolean } };
 
@@ -323,13 +323,10 @@ const KINDS: { id: Kind; label: string }[] = [
   { id: "skill", label: "Skill" },
 ];
 
-export function MarketplaceTable() {
+export function MarketplaceTable({ agentRows, skillRows }: { agentRows: AgentRow[]; skillRows: SkillRow[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const agentRows = useQuery(api.agents.listMarketplace);
-  const skillRows = useQuery(api.skills.listMarketplace);
-  const allRows = useMemo<Row[] | undefined>(() => {
-    if (agentRows === undefined || skillRows === undefined) return undefined;
+  const allRows = useMemo<Row[]>(() => {
     const skills: Row[] = skillRows.map((s) => ({
       id: s.id,
       slug: s.slug,
@@ -358,9 +355,7 @@ export function MarketplaceTable() {
   );
   const rows = useMemo(
     () =>
-      allRows === undefined
-        ? undefined
-        : kind === "agents"
+      kind === "agents"
           ? allRows.filter((r) => !r.selfHosted && !r.skill)
           : kind === "hosted"
             ? allRows.filter((r) => r.selfHosted)

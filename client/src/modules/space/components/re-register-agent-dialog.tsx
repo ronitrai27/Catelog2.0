@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import { Check, CircleAlert, Copy, Globe, Loader2, RefreshCw } from "lucide-react";
@@ -13,7 +13,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { refreshAgentPage } from "@/app/actions/agent-page-cache";
 import { SAME_VERSION_MESSAGE, sameVersion } from "@/lib/agent-version";
 import type { AgentWithPricing } from "./agent-card";
 
@@ -48,7 +47,7 @@ export function ReRegisterAgentDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const reRegister = useMutation(api.agents.reRegister);
+  const reRegister = useListingMutation(api.agents.reRegister);
   const [url, setUrl] = useState(agent.baseUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,7 +103,6 @@ export function ReRegisterAgentDialog({
         changelog: typeof m.changelog === "string" ? m.changelog : undefined,
         latencyMs: found.latencyMs,
       });
-      await refreshAgentPage(r.slug);
       toast.success(`${r.name} updated: v${r.previousVersion} → v${r.version}`);
       onOpenChange(false);
     } catch (e) {

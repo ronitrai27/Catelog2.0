@@ -2,10 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { useQuery } from "convex/react";
+import type { loadSkillPage } from "@/modules/space/catalog/catalog-cache";
 import { FileArchive, FileText, Scale, Wrench } from "lucide-react";
-import { api } from "../../../../../convex/_generated/api";
-import { Skeleton } from "@/components/ui/skeleton";
 import { SKILL_CATEGORIES } from "@/lib/skill-meta";
 import { tagIcon } from "@/lib/tag-icons";
 import { formatBytes } from "@/lib/skill-package";
@@ -43,24 +41,8 @@ function Row({
 /** SKILL.md without its frontmatter, which the page shows as details instead. */
 const stripFrontmatter = (md: string) => md.replace(/^﻿?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "").trim();
 
-function Loading() {
-  return (
-    <div className="flex-1 overflow-hidden">
-      <Skeleton className="h-40 sm:h-48 w-full rounded-none" />
-      <div className="mx-auto max-w-4xl px-6 -mt-10 space-y-4">
-        <Skeleton className="size-20 rounded-2xl" />
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-4 w-full max-w-2xl" />
-      </div>
-    </div>
-  );
-}
-
-export function SkillPageView({ slug }: { slug: string }) {
-  const skill = useQuery(api.skills.getBySlug, { slug });
-
-  if (skill === undefined) return <Loading />;
-  if (skill === null) {
+export function SkillPageView({ skill }: { skill: Awaited<ReturnType<typeof loadSkillPage>> }) {
+  if (!skill) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
         <p className="text-lg font-semibold text-foreground">Skill not found</p>

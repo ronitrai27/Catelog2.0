@@ -1,5 +1,6 @@
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { reindexAgent } from "./pipeline";
 import { validateTags } from "../src/lib/agent-tags";
@@ -467,29 +468,54 @@ export const reRegister = mutation({
   },
 });
 
-/** The signed-in creator's own agents (includes private pricing, so owner-only). */
-export const listMine = query({
-  args: {},
-  handler: async (ctx) => {
+/** One page of the signed-in creator's agents, newest first, each with its current price. `active`: which tab. */
+export const listMinePage = query({
+  args: { paginationOpts: paginationOptsValidator, active: v.boolean() },
+  handler: async (ctx, { paginationOpts, active }) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
-    const agents = await ctx.db
+    if (!identity) return { page: [], isDone: true, continueCursor: "" };
+    const result = await ctx.db
       .query("agents")
       .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
       .order("desc")
-      .collect();
+      .filter((q) => (active ? q.eq(q.field("status"), "active") : q.neq(q.field("status"), "active")))
+      .paginate(paginationOpts);
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map(async (agent) => ({
+          ...agent,
+          // Newest row is the current price
+          pricing: await ctx.db
+            .query("agent_pricing")
+            .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))
+            .order("desc")
+            .first(),
+        })),
+      ),
+    };
+  },
+});
 
-    return await Promise.all(
-      agents.map(async (agent) => ({
-        ...agent,
-        // Newest row is the current price
-        pricing: await ctx.db
-          .query("agent_pricing")
-          .withIndex("by_agent_created", (q) => q.eq("agentId", agent._id))
-          .order("desc")
-          .first(),
-      })),
-    );
+/** The totals above the creator's agent list, counted over all of them. */
+export const mineSummary = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { total: 0, active: 0, top: [] };
+    const agents = await ctx.db
+      .query("agents")
+      .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
+      .collect();
+    return {
+      total: agents.length,
+      active: agents.filter((a) => a.status === "active").length,
+      top: agents
+        .filter((a) => a.status !== "archived")
+        .sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0) || a.name.localeCompare(b.name))
+        .slice(0, 3)
+        .map((a) => ({ id: a._id as string, name: a.name, ratingAvg: a.ratingAvg ?? 0 })),
+    };
   },
 });
 

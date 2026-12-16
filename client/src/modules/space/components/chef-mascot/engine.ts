@@ -21,14 +21,12 @@ export type ChefSize = {
 };
 
 export type ChefEngine = {
-  /** Play a move. Ignored while hidden or when animations are off. */
+  /** Play a move. Ignored while hidden. */
   play: (a: ChefAction) => void;
   /** A random hello: a wave or a lift of the hat. */
   greet: () => void;
   /** Duck behind the bar, or pop back up. */
   setHidden: (hidden: boolean) => void;
-  /** Off: one still frame, no loop. */
-  setAnimated: (on: boolean) => void;
   /** Off screen: stop drawing. */
   setOnScreen: (on: boolean) => void;
   /** Where the pointer is, in pixels from the middle of the bar's top edge (y down). */
@@ -487,7 +485,7 @@ function blend(pts: P3[], q: P3[], w: number) {
 const HAT_SEAT = new THREE.Vector3(0.1, 1.47, 0.02);
 const LENGTH: Record<ChefAction, number> = { wave: 2.9, hat: 3.7, laptop: 13 };
 
-export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { animated: boolean; hidden: boolean; showcase?: boolean }): ChefEngine {
+export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { showcase?: boolean }): ChefEngine {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -544,8 +542,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
   });
 
   /* state */
-  let animated = start.animated;
-  let hidden = start.hidden;
+  let hidden = true; // starts behind the bar
   let onScreen = true;
   let now = 0;
   /** When the last hide or show began. */
@@ -563,7 +560,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
   let pointerAt = -10;
   const pointer = { x: 0, y: 0 };
   const glance = { x: 0, y: 0, until: 0 };
-  const rise = new Spring(start.hidden ? DOWN : 0, 1.7, 0.58);
+  const rise = new Spring(DOWN, 1.7, 0.58);
   const yaw = new Spring(0, 1.6, 0.8);
   const pitch = new Spring(0, 1.6, 0.8);
   const roll = new Spring(0, 1.8, 0.6);
@@ -578,7 +575,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
     actionAt = now;
   };
 
-  /** Move everything on by `dt`; `snap` skips the springs (still frames). */
+  /** Move everything on by `dt`; `snap` skips the springs (the first frame). */
   function update(dt: number, snap: boolean) {
     now += dt;
     const go = (s: Spring, to: number) => (snap ? s.snap(to) : s.step(to, dt));
@@ -586,7 +583,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
       action = null;
       nextIdle = now + pause();
     }
-    if (animated && !hidden && !action && now > nextIdle) begin(tour[stop++ % tour.length]);
+    if (!hidden && !action && now > nextIdle) begin(tour[stop++ % tour.length]);
     const t = now - actionAt;
     /** An envelope that only counts while `a` is playing. */
     const during = (a: ChefAction, i: number, j: number, k: number, l: number) => (action === a ? hump(t, i, j, k, l) : 0);
@@ -602,7 +599,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
     /* body: a small hop before it ducks */
     const since = now - movedAt;
     go(rise, hidden ? (!snap && since < 0.22 ? 0.16 : DOWN) : 0);
-    const breathe = animated ? Math.sin(now * 1.9) : 0;
+    const breathe = Math.sin(now * 1.9);
     const y = rise.x + breathe * 0.018 + work * 0.1; // sits up to see over the laptop
     go(squash, snap ? 0 : clamp(rise.v * 0.035, -0.16, 0.16));
     const sy = 1 + squash.x + breathe * 0.008;
@@ -628,10 +625,9 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
       lx = up ? lx * 0.6 : Math.sin(t * 2.1) * 0.22;
       ly = up ? -0.2 : 0.45;
     }
-    if (!animated) lx = ly = 0;
     go(yaw, lx * 0.42);
     go(pitch, ly * 0.2 + lift * 0.26 );
-    go(roll, -lx * 0.05 - wave * 0.07 * Math.cos(t * 4.5) - lift * 0.06 + (animated ? Math.sin(now * 0.7) * 0.015 : 0));
+    go(roll, -lx * 0.05 - wave * 0.07 * Math.cos(t * 4.5) - lift * 0.06 + Math.sin(now * 0.7) * 0.015);
     chef.rotation.set(pitch.x, yaw.x, roll.x);
 
     /* eyes and mouth */
@@ -640,7 +636,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
       nextBlink = now + (Math.random() < 0.18 ? 0.28 : rand(2, 5));
     }
     const b = (now - blinkAt) / 0.17;
-    const shut = animated && b >= 0 && b < 1 ? Math.sin(b * Math.PI) : 0;
+    const shut = b >= 0 && b < 1 ? Math.sin(b * Math.PI) : 0;
     const glad = joy > 0.55;
     for (const e of eyes) {
       e.open.visible = !glad;
@@ -672,17 +668,15 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
       const { kind, s } = slot;
       const pts = rest(slot);
       let grip = 0;
-      if (animated) {
-        const free = kind === "outer" || kind === "back" ? 0.075 : 0.022;
-        pts.forEach((p, i) => {
-          const k = (i / 4) ** 1.4 * free;
-          p[0] += Math.sin(now * 1.15 + phase + i * 0.7) * k;
-          p[1] += Math.sin(now * 1.5 + phase * 1.7 + i * 0.8) * k * 0.8;
-        });
-        // an idle finger tap on the bar
-        const beat = now % 7;
-        if (kind === "front" && s > 0 && beat < 1) pts[4][2] += 0.16 * Math.abs(Math.sin(beat * Math.PI * 3));
-      }
+      const free = kind === "outer" || kind === "back" ? 0.075 : 0.022;
+      pts.forEach((p, i) => {
+        const k = (i / 4) ** 1.4 * free;
+        p[0] += Math.sin(now * 1.15 + phase + i * 0.7) * k;
+        p[1] += Math.sin(now * 1.5 + phase * 1.7 + i * 0.8) * k * 0.8;
+      });
+      // an idle finger tap on the bar
+      const beat = now % 7;
+      if (kind === "front" && s > 0 && beat < 1) pts[4][2] += 0.16 * Math.abs(Math.sin(beat * Math.PI * 3));
 
       if (kind === "hand") {
         if (s > 0 && wave > 0) {
@@ -734,7 +728,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
 
   const wake = () => {
     if (raf) return;
-    if (!animated || !onScreen || document.hidden || asleep()) {
+    if (!onScreen || document.hidden || asleep()) {
       last = 0;
       return;
     }
@@ -750,14 +744,6 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
     draw();
     wake();
   }
-  const still = () => {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    last = 0;
-    action = null;
-    update(0, true);
-    draw();
-  };
 
   const resize = (o: ChefSize) => {
     size = o;
@@ -781,7 +767,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
   wake();
 
   const play = (a: ChefAction) => {
-    if (!animated || hidden) return;
+    if (hidden) return;
     if (action && action !== "laptop" && now - actionAt < LENGTH[action] - 0.4) return; // let a greeting finish
     begin(a);
     wake();
@@ -800,15 +786,7 @@ export function createChef(canvas: HTMLCanvasElement, size: ChefSize, start: { a
       movedAt = now;
       action = null;
       nextIdle = now + pause();
-      if (animated) wake();
-      else still();
-    },
-    setAnimated: (on) => {
-      if (on === animated) return;
-      animated = on;
-      nextIdle = now + pause();
-      if (on) wake();
-      else still();
+      wake();
     },
     setOnScreen: (on) => {
       onScreen = on;

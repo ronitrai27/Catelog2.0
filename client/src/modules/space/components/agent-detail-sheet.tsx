@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import {
@@ -224,7 +224,7 @@ export function AgentDetailSheet({
   onOpenChange: (open: boolean) => void;
   onDelete: (agent: AgentWithPricing) => void;
 }) {
-  const setLogo = useMutation(api.agents.setLogo);
+  const setLogo = useListingMutation(api.agents.setLogo);
   const [editing, setEditing] = useState(false);
   const [reRegistering, setReRegistering] = useState(false);
   // Keep showing the last agent while the sheet slides out, otherwise the content vanishes mid-animation
@@ -268,7 +268,7 @@ export function AgentDetailSheet({
                     logoUrl={agent.logoUrl}
                     className="size-10 text-base"
                     onChange={async (url) => {
-                      await setLogo({ agentId: agent._id, logoUrl: url });
+                      await setLogo({ agentId: agent._id, logoUrl: url }, agent.slug);
                       toast.success("Logo updated");
                     }}
                   />

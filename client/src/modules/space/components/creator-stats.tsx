@@ -5,7 +5,6 @@ import Link from "next/link";
 import { BookOpen, Brain, Star, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { normaliseRating } from "./agent-rating";
-import type { AgentWithPricing } from "./agent-card";
 
 function Box({
   icon: Icon,
@@ -44,19 +43,19 @@ function Pair({ left, right }: { left: [string, React.ReactNode]; right: [string
   );
 }
 
-export function CreatorStats({ agents }: { agents: AgentWithPricing[] }) {
-  const active = agents.filter((a) => a.status === "active").length;
-
-  const top = agents
-    .filter((a) => a.status !== "archived")
-    .map((a) => ({ agent: a, rating: (a.ratingAvg ?? 0) > 0 ? normaliseRating(a.ratingAvg ?? 0) : 0 }))
-    .sort((a, b) => b.rating - a.rating || a.agent.name.localeCompare(b.agent.name))
-    .slice(0, 3);
-
+export function CreatorStats({
+  total,
+  active,
+  top,
+}: {
+  total: number;
+  active: number;
+  top: { id: string; name: string; ratingAvg: number }[];
+}) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       <Box icon={Brain} label="Agents">
-        <Pair left={["Total", agents.length]} right={["Active", active]} />
+        <Pair left={["Total", total]} right={["Active", active]} />
       </Box>
 
       <Box icon={Trophy} label="Top agents by rating">
@@ -64,13 +63,13 @@ export function CreatorStats({ agents }: { agents: AgentWithPricing[] }) {
           <p className="text-xs text-muted-foreground">No rated agents yet.</p>
         ) : (
           <ol className="w-full space-y-2.5">
-            {top.map(({ agent, rating }, i) => (
-              <li key={agent._id} className="flex items-center gap-3 text-sm">
+            {top.map(({ id, name, ratingAvg }, i) => (
+              <li key={id} className="flex items-center gap-3 text-sm">
                 <span className="w-4 text-xs text-muted-foreground tabular-nums">{i + 1}</span>
-                <span className="flex-1 min-w-0 truncate font-medium text-foreground">{agent.name}</span>
+                <span className="flex-1 min-w-0 truncate font-medium text-foreground">{name}</span>
                 <span className="inline-flex items-center gap-1 text-foreground tabular-nums">
                   <Star className="size-3.5 fill-amber-400 text-amber-400" strokeWidth={1.5} />
-                  {rating.toFixed(1)}
+                  {(ratingAvg > 0 ? normaliseRating(ratingAvg) : 0).toFixed(1)}
                 </span>
               </li>
             ))}

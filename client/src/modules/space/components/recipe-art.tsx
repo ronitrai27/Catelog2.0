@@ -11,6 +11,8 @@ const mk =
 const pts = (a: [number, number][]) =>
   a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
+const ACCENT = "#6d5ef0";
+const ACCENT_SOFT = "#c4b5fd";
 const EDGE = "rgba(91,33,182,0.45)";
 
 /* ───────────────────────── Skills: storage box with folders ───────────────────────── */
@@ -196,41 +198,17 @@ export function PipelineArt() {
     right: pts([p(x + size, y, z), p(x + size, y + size, z), p(x + size, y + size, z + size), p(x + size, y, z + size)]),
   });
 
-  const cubeColors = [
-    ["#ede9fe", "#c4b5fd", "#8b5cf6"],
-    ["#ffffff", "#ddd6fe", "#a78bfa"],
-    ["#c4b5fd", "#8b5cf6", "#6d28d9"],
-  ];
   const cb = cube(BX - 0.65, 0.5, bh, 0.42);
 
-  const topCenter = p(W / 2, D / 2, H);
+  const wall = "fill-white dark:fill-neutral-900 stroke-neutral-200 dark:stroke-neutral-700";
+  const shade = "fill-neutral-100 dark:fill-neutral-800 stroke-neutral-200 dark:stroke-neutral-700";
+  const face = (points: string, className: string) => (
+    <polygon points={points} className={className} strokeWidth="1" strokeLinejoin="round" />
+  );
 
   return (
     <svg viewBox="0 0 240 120" className="w-full h-full" aria-hidden>
       <defs>
-        <linearGradient id="pl-top" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#ddd6fe" />
-        </linearGradient>
-        <linearGradient id="pl-left" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ede9fe" />
-          <stop offset="1" stopColor="#a78bfa" />
-        </linearGradient>
-        <linearGradient id="pl-right" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8b5cf6" />
-          <stop offset="1" stopColor="#5b21b6" />
-        </linearGradient>
-        <linearGradient id="pl-hole" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#2e1065" />
-          <stop offset="1" stopColor="#6d28d9" />
-        </linearGradient>
-        <linearGradient id="pl-belt-side" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a78bfa" />
-          <stop offset="1" stopColor="#6d28d9" />
-        </linearGradient>
-        <filter id="pl-blur" x="-30%" y="-60%" width="160%" height="220%">
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
         <clipPath id="pl-belt-clip">
           <polygon points={pts(beltTop)} />
         </clipPath>
@@ -244,25 +222,10 @@ export function PipelineArt() {
         </clipPath>
       </defs>
 
-      {/* shadow */}
-      <ellipse cx="82" cy="78" rx="52" ry="14" fill="#7c3aed" opacity="0.22" filter="url(#pl-blur)" />
-
       {/* belt */}
-      <polygon
-        points={pts([p(W, by1, 0), p(BX, by1, 0), p(BX, by1, bh), p(W, by1, bh)])}
-        fill="url(#pl-belt-side)"
-        stroke={EDGE}
-        strokeWidth="0.7"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points={pts([p(BX, by0, 0), p(BX, by1, 0), p(BX, by1, bh), p(BX, by0, bh)])}
-        fill="#5b21b6"
-        stroke={EDGE}
-        strokeWidth="0.7"
-        strokeLinejoin="round"
-      />
-      <polygon points={pts(beltTop)} fill="#ede9fe" stroke={EDGE} strokeWidth="0.7" strokeLinejoin="round" />
+      {face(pts([p(W, by1, 0), p(BX, by1, 0), p(BX, by1, bh), p(W, by1, bh)]), shade)}
+      {face(pts([p(BX, by0, 0), p(BX, by1, 0), p(BX, by1, bh), p(BX, by0, bh)]), shade)}
+      {face(pts(beltTop), wall)}
       {/* moving belt stripes */}
       <g clipPath="url(#pl-belt-clip)">
         <g
@@ -273,50 +236,30 @@ export function PipelineArt() {
             <polyline
               key={x}
               points={pts([p(x, by0, bh), p(x, by1, bh)])}
-              stroke="#c4b5fd"
-              strokeWidth="2"
-              strokeLinecap="round"
+              className="stroke-neutral-200 dark:stroke-neutral-700"
+              strokeWidth="1.5"
             />
           ))}
         </g>
       </g>
 
       {/* machine */}
-      <polygon
-        points={pts([p(0, D, 0), p(W, D, 0), p(W, D, H), p(0, D, H)])}
-        fill="url(#pl-left)"
-        stroke={EDGE}
-        strokeWidth="0.8"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points={pts([p(W, 0, 0), p(W, D, 0), p(W, D, H), p(W, 0, H)])}
-        fill="url(#pl-right)"
-        stroke={EDGE}
-        strokeWidth="0.8"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points={pts([p(0, 0, H), p(W, 0, H), p(W, D, H), p(0, D, H)])}
-        fill="url(#pl-top)"
-        stroke={EDGE}
-        strokeWidth="0.8"
-        strokeLinejoin="round"
-      />
+      {face(pts([p(0, D, 0), p(W, D, 0), p(W, D, H), p(0, D, H)]), wall)}
+      {face(pts([p(W, 0, 0), p(W, D, 0), p(W, D, H), p(W, 0, H)]), shade)}
+      {face(pts([p(0, 0, H), p(W, 0, H), p(W, D, H), p(0, D, H)]), wall)}
       {/* intake opening */}
-      <polygon points={pts(op)} fill="url(#pl-hole)" stroke="#ede9fe" strokeOpacity="0.55" strokeWidth="1" strokeLinejoin="round" />
+      {face(pts(op), "fill-neutral-200 dark:fill-neutral-950 stroke-neutral-200 dark:stroke-neutral-700")}
 
-      {/* status light on top, pulsing */}
-      <ellipse cx={topCenter[0]} cy={topCenter[1]} rx="7" ry="3.5" fill="#8b5cf6" opacity="0.2" className="recipe-glow" />
-      <ellipse cx={topCenter[0]} cy={topCenter[1]} rx="3.2" ry="1.7" fill="#6d28d9" />
-      {/* vents on the left face */}
-      {[0.75, 0.6, 0.45].map((z) => (
+      {/* status light on top */}
+      <ellipse cx={p(W / 2, D / 2, H)[0]} cy={p(W / 2, D / 2, H)[1]} rx="4.6" ry="2.6" fill={ACCENT} />
+      {/* label lines on the left face */}
+      {[0.75, 0.58, 0.41].map((z, i) => (
         <polyline
           key={z}
-          points={pts([p(0.25, D, z), p(W - 0.25, D, z)])}
-          stroke="#7c3aed"
-          strokeOpacity="0.35"
-          strokeWidth="1.4"
+          points={pts([p(0.25, D, z), p(W - [0.25, 0.45, 0.7][i], D, z)])}
+          className={i ? "stroke-neutral-200 dark:stroke-neutral-700" : undefined}
+          stroke={i ? undefined : ACCENT_SOFT}
+          strokeWidth="3"
           strokeLinecap="round"
         />
       ))}
@@ -324,19 +267,18 @@ export function PipelineArt() {
       {/* cubes riding the belt into the machine */}
       <g clipPath="url(#pl-cube-clip)">
         {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <g
-              className="recipe-cube"
-              style={{
-                animationDelay: `${-i * 1.2}s`,
-                ["--dx" as string]: `${dx.toFixed(1)}px`,
-                ["--dy" as string]: `${dy.toFixed(1)}px`,
-              }}
-            >
-              <polygon points={cb.left} fill={cubeColors[i][1]} stroke={EDGE} strokeWidth="0.7" strokeLinejoin="round" />
-              <polygon points={cb.right} fill={cubeColors[i][2]} stroke={EDGE} strokeWidth="0.7" strokeLinejoin="round" />
-              <polygon points={cb.top} fill={cubeColors[i][0]} stroke={EDGE} strokeWidth="0.7" strokeLinejoin="round" />
-            </g>
+          <g
+            key={i}
+            className="recipe-cube"
+            style={{
+              animationDelay: `${-i * 1.2}s`,
+              ["--dx" as string]: `${dx.toFixed(1)}px`,
+              ["--dy" as string]: `${dy.toFixed(1)}px`,
+            }}
+          >
+            <polygon points={cb.left} fill={ACCENT_SOFT} />
+            <polygon points={cb.right} fill={ACCENT} />
+            <polygon points={cb.top} fill="#ddd6fe" />
           </g>
         ))}
       </g>

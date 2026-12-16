@@ -1,5 +1,6 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React from "react";
 import { Brain } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,6 @@ import {
   uniqueModelIcons,
   type PlanMicros,
 } from "@/lib/agent-display";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import { LogoUpload } from "./logo-upload";
@@ -80,7 +80,7 @@ export function AgentCard({
   /** Shown instead of View on archived agents, to bring them back before the daily cleanup. */
   onMarkActive?: () => void;
 }) {
-  const setLogo = useMutation(api.agents.setLogo);
+  const setLogo = useListingMutation(api.agents.setLogo);
   const plan = agent.pricing?.plan as PlanMicros | undefined;
   const tiers = tierPrices(plan);
   const tags = agent.tags.slice(0, 3);
@@ -95,7 +95,7 @@ export function AgentCard({
             logoUrl={agent.logoUrl}
             showBadge
             onChange={async (url) => {
-              await setLogo({ agentId: agent._id, logoUrl: url });
+              await setLogo({ agentId: agent._id, logoUrl: url }, agent.slug);
               toast.success("Logo updated");
             }}
           />

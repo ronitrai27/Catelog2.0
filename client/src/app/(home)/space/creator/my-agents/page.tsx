@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { Key, BookAlert, Plus, FileText } from "lucide-react";
+import { Key, BookAlert, Plus, FileText, Loader2 } from "lucide-react";
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import { Loupe } from "@lucasmarkes/hairline/react";
 import { AgentOnboardingDialog } from "@/modules/space/components/agent-onboarding-dialog";
 import { AgentCard, type AgentWithPricing } from "@/modules/space/components/agent-card";
@@ -18,14 +19,17 @@ import { CardDitherBackground } from "@/components/ui/card-dither-background";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { api } from "../../../../../../convex/_generated/api";
 
+/** Agents fetched at first, and again with each "Load more". */
+const PAGE_SIZE = 6;
+
 export default function MyAgentsPage() {
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const markActive = useMutation(api.agents.markActive);
-  const reactivate = (id: AgentWithPricing["_id"]) =>
-    toast.promise(markActive({ agentId: id }), {
+  const markActive = useListingMutation(api.agents.markActive);
+  const reactivate = (agent: AgentWithPricing) =>
+    toast.promise(markActive({ agentId: agent._id }, agent.slug), {
       loading: "Bringing your agent back…",
       success: "Agent is active again",
       error: (e) =>
@@ -33,15 +37,20 @@ export default function MyAgentsPage() {
         "Could not mark the agent active.",
     });
 
-  const agents = useQuery(api.agents.listMine) as AgentWithPricing[] | undefined;
-  const loading = agents === undefined;
-  const hasAgents = !!agents && agents.length > 0;
+  const [tab, setTab] = useState<"active" | "inactive">("active");
+  const summary = useQuery(api.agents.mineSummary);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.agents.listMinePage,
+    { active: tab === "active" },
+    { initialNumItems: PAGE_SIZE },
+  );
+  const agents = results as AgentWithPricing[];
+  const loading = summary === undefined;
+  const hasAgents = !!summary && summary.total > 0;
+  const tabTotal = summary ? (tab === "active" ? summary.active : summary.total - summary.active) : 0;
   // Looked up from the live list so the sheet updates if the agent changes
-  const selected = agents?.find((a) => a._id === selectedId) ?? null;
-  const toDelete = agents?.find((a) => a._id === deleteId) ?? null;
-
-  const activeAgents = agents?.filter((a) => a.status === "active") ?? [];
-  const inactiveAgents = agents?.filter((a) => a.status !== "active") ?? [];
+  const selected = agents.find((a) => a._id === selectedId) ?? null;
+  const toDelete = agents.find((a) => a._id === deleteId) ?? null;
 
   return (
     <div className="flex-1 h-full overflow-y-auto scrollbar-thin px-10 py-8 bg-background flex flex-col">
@@ -111,74 +120,79 @@ export default function MyAgentsPage() {
 
         {hasAgents && (
           <>
-            <CreatorStats agents={agents} />
+            <CreatorStats {...summary} />
 
             <section className="space-y-4">
-              <Tabs defaultValue="active" className="w-full space-y-4">
+              <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-foreground">
                     Registered agents
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">{agents.length}</span>
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">{summary.total}</span>
                   </h2>
 
                   <TabsList>
                     <TabsTrigger value="active" className="cursor-pointer gap-1.5 px-3 text-xs">
                       Active
                       <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 text-[10px] font-normal">
-                        {activeAgents.length}
+                        {summary.active}
                       </span>
                     </TabsTrigger>
                     <TabsTrigger value="inactive" className="cursor-pointer gap-1.5 px-3 text-xs">
                       Un-active
                       <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 text-[10px] font-normal">
-                        {inactiveAgents.length}
+                        {summary.total - summary.active}
                       </span>
                     </TabsTrigger>
                   </TabsList>
                 </div>
 
-                <TabsContent value="active" className="mt-0">
-                  {activeAgents.length === 0 ? (
+                <TabsContent value={tab} className="mt-0">
+                  {status === "LoadingFirstPage" ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {[0, 1, 2].map((i) => (
+                        <Skeleton key={i} className="h-60 rounded-xl" />
+                      ))}
+                    </div>
+                  ) : agents.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-border py-10 flex flex-col items-center justify-center gap-2 text-center">
                       <div className="w-56">
                         <Loupe />
                       </div>
-                      <p className="text-sm text-muted-foreground">No active agents</p>
+                      <p className="text-sm text-muted-foreground">
+                        {tab === "active" ? "No active agents" : "No un-active agents"}
+                      </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {activeAgents.map((a) => (
-                        <AgentCard
-                          key={a._id}
-                          agent={a}
-                          onOpen={() => setSelectedId(a._id)}
-                          onDelete={() => setDeleteId(a._id)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </TabsContent>
-
-                <TabsContent value="inactive" className="mt-0">
-                  {inactiveAgents.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border py-10 flex flex-col items-center justify-center gap-2 text-center">
-                      <div className="w-56">
-                        <Loupe />
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {agents.map((a) => (
+                          <AgentCard
+                            key={a._id}
+                            agent={a}
+                            onOpen={() => setSelectedId(a._id)}
+                            onDelete={() => setDeleteId(a._id)}
+                            onMarkActive={tab === "inactive" ? () => reactivate(a) : undefined}
+                          />
+                        ))}
                       </div>
-                      <p className="text-sm text-muted-foreground">No un-active agents</p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {inactiveAgents.map((a) => (
-                        <AgentCard
-                          key={a._id}
-                          agent={a}
-                          onOpen={() => setSelectedId(a._id)}
-                          onDelete={() => setDeleteId(a._id)}
-                          onMarkActive={() => reactivate(a._id)}
-                        />
-                      ))}
-                    </div>
+                      {status !== "Exhausted" && (
+                        <div className="flex flex-col items-center gap-2 pt-6">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={status === "LoadingMore"}
+                            onClick={() => loadMore(PAGE_SIZE)}
+                            className="h-9 px-5 text-xs cursor-pointer"
+                          >
+                            {status === "LoadingMore" && <Loader2 className="size-3.5 animate-spin" />}
+                            Load more
+                          </Button>
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
+                            Showing {agents.length} of {tabTotal}
+                          </p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </TabsContent>
               </Tabs>

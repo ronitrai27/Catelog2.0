@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useMemo, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import {
   ArrowDownToLine,
@@ -77,7 +77,7 @@ function SummaryRow({ icon: Icon, label, children }: { icon: typeof Globe; label
 
 /** Register flow for agents built in n8n: connect → describe → dry run → pricing → publish. */
 export function NoCodeRegisterFlow({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
-  const registerAgent = useMutation(api.agents.register);
+  const registerAgent = useListingMutation(api.agents.register);
 
   const [step, setStep] = useState(0);
   const [url, setUrl] = useState("");

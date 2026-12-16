@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { Archive } from "lucide-react";
 import {
@@ -25,7 +25,7 @@ export function DeleteAgentDialog({
   agent: AgentWithPricing | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const archive = useMutation(api.agents.archive);
+  const archive = useListingMutation(api.agents.archive);
   const [typed, setTyped] = useState("");
   // Keep the name while the dialog fades out
   const [last, setLast] = useState<AgentWithPricing | null>(null);
@@ -43,7 +43,7 @@ export function DeleteAgentDialog({
   const submit = () => {
     if (!agent || !confirmed) return;
     onOpenChange(false);
-    toast.promise(archive({ agentId: agent._id }), {
+    toast.promise(archive({ agentId: agent._id }, agent.slug), {
       loading: `Archiving ${agent.name}…`,
       success: `${agent.name} was archived`,
       error: (e) =>

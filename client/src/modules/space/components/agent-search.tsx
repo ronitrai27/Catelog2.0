@@ -242,17 +242,20 @@ function SkeletonRows() {
 
 export function AgentSearch() {
   const router = useRouter();
-  const catalog = useQuery(api.chefAgents.listForSearch) as
+  const [open, setOpen] = useState(false);
+  // the catalog loads when the search is first opened, not on every page
+  const [used, setUsed] = useState(false);
+  if (open && !used) setUsed(true);
+  const catalog = useQuery(api.chefAgents.listForSearch, used ? {} : "skip") as
     | CatalogAgent[]
     | undefined;
-  const skillCatalog = useQuery(api.skills.listForSearch) as CatalogSkill[] | undefined;
+  const skillCatalog = useQuery(api.skills.listForSearch, used ? {} : "skip") as CatalogSkill[] | undefined;
   const recentRuns = useQuery(api.runs.myRecent);
   const activeRuns = (recentRuns ?? []).filter((r) =>
     ACTIVE_STATUSES.includes(r.status),
   );
 
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
   const [semantic, setSemantic] = useState<{
     q: string;

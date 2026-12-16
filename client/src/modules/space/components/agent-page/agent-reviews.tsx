@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate } from "@/lib/agent-display";
 import { AgentRating } from "../agent-rating";
-import { refreshAgentPage } from "@/app/actions/agent-page-cache";
+import { refreshCatalog } from "@/app/actions/catalog-cache";
 import { api } from "../../../../../convex/_generated/api";
 
 type ReviewItem = {
@@ -178,7 +178,7 @@ function ReviewForm({ slug, kind, onClose }: { slug: string; kind: "agent" | "sk
     setBusy(true);
     try {
       await create({ slug, rating, comment });
-      if (kind === "agent") await refreshAgentPage(slug);
+      await refreshCatalog([slug]);
       toast.success("Thanks for your review");
       onClose();
     } catch (e) {
@@ -336,7 +336,7 @@ export function AgentReviews({
   async function onDelete(r: ReviewItem) {
     try {
       await removeReview({ slug, reviewId: r.id as never });
-      if (kind === "agent") await refreshAgentPage(slug);
+      await refreshCatalog([slug]);
       toast.success("Review deleted");
     } catch (e) {
       toast.error(errMessage(e, "Could not delete your review."));

@@ -14,8 +14,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { FunctionReturnType } from "convex/server";
-import { api } from "../../../../../convex/_generated/api";
 import {
   Table,
   TableBody,
@@ -43,6 +41,8 @@ import { AgentActivity } from "./agent-activity";
 import { AgentReviews } from "./agent-reviews";
 import { CompareBar, CompareButton } from "./compare-controls";
 import { SimilarAgents } from "./similar-agents";
+import type { SimilarAgent } from "@/modules/space/catalog/similar-agents";
+import type { loadAgentPage } from "@/modules/space/catalog/catalog-cache";
 import {
   InstructionsSection,
   ReadmeSection,
@@ -50,9 +50,7 @@ import {
   VisitButton,
 } from "./self-hosted-sections";
 
-export type AgentPageData = NonNullable<
-  FunctionReturnType<typeof api.agentPage.getBySlug>
->;
+export type AgentPageData = NonNullable<Awaited<ReturnType<typeof loadAgentPage>>>;
 
 const initial = (name: string) => name.trim().charAt(0).toUpperCase() || "?";
 
@@ -157,7 +155,7 @@ function Fields({ title, json }: { title: string; json: string }) {
   );
 }
 
-export function AgentPageView({ agent }: { agent: AgentPageData }) {
+export function AgentPageView({ agent, similar }: { agent: AgentPageData; similar: SimilarAgent[] }) {
   // Self-hosted open-source listings are never run on Catelog: no run button, price or run metrics.
   const os = agent.selfHosted ? agent.openSource : null;
   const modelIcons = uniqueModelIcons(agent.models).map((icon) => ({
@@ -339,10 +337,7 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
           {!os && (
           <AgentHistoryGate slug={agent.slug}>
             <Row label="Activity" icon={IsoActivity}>
-              <AgentActivity
-                slug={agent.slug}
-                initial={{ stats: agent.stats, daily: agent.daily }}
-              />
+              <AgentActivity slug={agent.slug} initial={{ stats: agent.stats, daily: agent.daily }} />
             </Row>
 
             <Row label="Input & output" icon={IsoSchema}>
@@ -370,7 +365,7 @@ export function AgentPageView({ agent }: { agent: AgentPageData }) {
             />
           </Row>
           <div className="py-4">
-            <SimilarAgents slug={agent.slug} tags={agent.tags} canCompare={!os} />
+            <SimilarAgents similar={similar} canCompare={!os} />
           </div>
         </div>
       </div>

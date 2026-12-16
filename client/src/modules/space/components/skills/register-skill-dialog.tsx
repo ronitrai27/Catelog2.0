@@ -1,9 +1,9 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { useMutation } from "convex/react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -209,7 +209,7 @@ export function RegisterSkillDialog({
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
-  const register = useMutation(api.skills.register);
+  const register = useListingMutation(api.skills.register);
 
   const reset = useCallback(() => {
     abortRef.current?.abort();

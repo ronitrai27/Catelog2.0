@@ -1,9 +1,9 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { useMutation } from "convex/react";
 import { formatDistanceToNow } from "date-fns";
 import { api } from "../../../../../convex/_generated/api";
 import {
@@ -386,7 +386,7 @@ export function RegisterOpenSourceDialog({
   assetsRef.current = assets;
   const [agreement, setAgreement] = useState<AgreementDraft>(EMPTY_AGREEMENT);
   const [submitting, setSubmitting] = useState(false);
-  const registerOpenSource = useMutation(api.agents.registerOpenSource);
+  const registerOpenSource = useListingMutation(api.agents.registerOpenSource);
 
   const reset = useCallback(() => {
     abortRef.current?.abort();

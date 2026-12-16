@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useMemo, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { Plus, X } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
@@ -34,7 +34,7 @@ export function EditAgentDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const update = useMutation(api.agents.updateDetails);
+  const update = useListingMutation(api.agents.updateDetails);
   const [name, setName] = useState(agent.name);
   const [description, setDescription] = useState(agent.description);
   const [status, setStatus] = useState<"active" | "paused">(agent.status === "paused" ? "paused" : "active");
@@ -73,7 +73,7 @@ export function EditAgentDialog({
         description,
         ...(statusLocked ? {} : { status }),
         keyCapabilities: cleanCapabilities(draft.trim() ? [...caps, draft] : caps),
-      });
+      }, agent.slug);
       toast.success("Agent updated");
       onOpenChange(false);
     } catch (e) {

@@ -1,33 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { fetchQuery } from "convex/nextjs";
-import { api } from "../../../../../../convex/_generated/api";
-import { cached } from "@/lib/redis/cache";
-import { getRedis } from "@/lib/redis/client";
-import { agentPageKey } from "@/lib/redis/agent-page-cache";
+import { loadAgentPage, loadMarketplace } from "@/modules/space/catalog/catalog-cache";
+import { similarAgents } from "@/modules/space/catalog/similar-agents";
 import { Skeleton } from "@/components/ui/skeleton";
 import { jsonLd, SITE_NAME, SITE_URL } from "@/lib/site";
 import { AgentPageView } from "@/modules/space/components/agent-page/agent-page-view";
-
-// Stats, reviews and charts may be up to 20 minutes old; that is the price of not hitting Convex per visit.
-const CACHE_SECONDS = 20 * 60;
-// Unknown slugs are cached briefly so repeated bad URLs don't hit Convex either.
-const MISS_SECONDS = 60;
-
-async function loadAgent(slug: string) {
-  const redisKey = agentPageKey(slug);
-  // `cached` stores whatever load returns; wrap so a missing agent is a cacheable value, not null
-  const entry = await cached(redisKey, CACHE_SECONDS, async () => {
-    const agent = await fetchQuery(api.agentPage.getBySlug, { slug });
-    return { agent };
-  });
-  if (!entry.agent) {
-    // shorten the lifetime of cached misses
-    await getRedis()?.expire(redisKey, MISS_SECONDS).catch(() => undefined);
-  }
-  return entry.agent;
-}
 
 const clip = (s: string, n: number) => {
   const t = s.replace(/\s+/g, " ").trim();
@@ -36,7 +14,7 @@ const clip = (s: string, n: number) => {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const agent = await loadAgent(slug).catch(() => null);
+  const agent = await loadAgentPage(slug).catch(() => null);
   if (!agent) return { title: "Agent not found", robots: { index: false, follow: false } };
   const description = clip(agent.description, 160);
   const url = `/space/marketplace/${encodeURIComponent(slug)}`;
@@ -52,7 +30,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 async function AgentLoader({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const agent = await loadAgent(slug);
+  const [agent, catalog] = await Promise.all([
+    loadAgentPage(slug),
+    loadMarketplace().catch(() => ({ agents: [] })),
+  ]);
   if (!agent) notFound();
   const data = {
     "@context": "https://schema.org",
@@ -71,12 +52,12 @@ async function AgentLoader({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(data) }} />
-      <AgentPageView agent={agent} />
+      <AgentPageView agent={agent} similar={similarAgents(agent, catalog.agents)} />
     </>
   );
 }
 
-// Params and the Redis/Convex reads are request-time data, so they stream in behind this placeholder
+// Params and the cached reads are request-time data, so they stream in behind this placeholder
 export default function AgentPage({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <Suspense

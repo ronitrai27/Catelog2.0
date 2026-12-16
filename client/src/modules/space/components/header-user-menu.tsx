@@ -185,11 +185,11 @@ export function HeaderUserMenu() {
             </button>
           </div>
 
-          {/* Off keeps the mascots still, for slower devices */}
+          {/* Off hides Chef and keeps the agent mascots still, for slower devices */}
           <DropdownMenuSeparator />
           <div
             className="flex items-center gap-2.5 px-2 py-1.5 text-xs"
-            title="Turn off on slower devices: the mascots stay still"
+            title="Turn off on slower devices: Chef hides and the mascots stay still"
           >
             <Clapperboard className="size-4 text-muted-foreground" />
             <span className="flex-1">Load animations</span>

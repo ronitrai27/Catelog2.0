@@ -1,8 +1,17 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
+import { loadMarketplace } from "@/modules/space/catalog/catalog-cache";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MarketplaceTable } from "@/modules/space/components/marketplace/marketplace-table";
 
 export const metadata = { title: "Marketplace" };
+
+/** The lists come from Redis (up to an hour old), not from Convex on every visit. */
+async function MarketplaceLoader() {
+  await connection(); // read per request, never at build time
+  const { agents, skills } = await loadMarketplace();
+  return <MarketplaceTable agentRows={agents} skillRows={skills} />;
+}
 
 export default function MarketplacePage() {
   return (
@@ -11,9 +20,9 @@ export default function MarketplacePage() {
         <h1 className="text-2xl font-semibold tracking-tight">Marketplace</h1>
         <p className="text-sm text-muted-foreground">Browse every agent on Catelog. Sort by rating, price or runs.</p>
       </header>
-      {/* useSearchParams (the table's shareable URL state) needs a Suspense boundary */}
+      {/* the rows stream in; useSearchParams (the table's shareable URL state) needs the boundary too */}
       <Suspense fallback={<Skeleton className="min-h-0 w-full flex-1 rounded-lg" />}>
-        <MarketplaceTable />
+        <MarketplaceLoader />
       </Suspense>
     </div>
   );

@@ -4,20 +4,7 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "reac
 import { useAnimations } from "@/hooks/use-animations";
 import type { ChefAction, ChefEngine } from "./engine";
 
-export type ChefMascotHandle = { play: (a: ChefAction) => void };
-
-/**
- * Chef, the 3D octopus, sitting on the top edge of an input bar. Put it inside a `relative` wrapper around the bar:
- * the body rises above the edge and the arms hang over the front. Clicks and typing pass through to the bar; only the
- * body itself is clickable (it waves or lifts its hat). `hidden` makes it duck behind the bar.
- */
-export function ChefMascot({
-  hidden = false,
-  showcase = false,
-  scale = 44,
-  className = "",
-  ref,
-}: {
+type ChefMascotProps = {
   hidden?: boolean;
   /** Waves, works on the laptop and lifts the hat on its own, one after the other. */
   showcase?: boolean;
@@ -25,8 +12,28 @@ export function ChefMascot({
   scale?: number;
   className?: string;
   ref?: Ref<ChefMascotHandle>;
-}) {
-  const [animated] = useAnimations();
+};
+
+export type ChefMascotHandle = { play: (a: ChefAction) => void };
+
+/**
+ * Chef, the 3D octopus, sitting on the top edge of an input bar. Put it inside a `relative` wrapper around the bar:
+ * the body rises above the edge and the arms hang over the front. Clicks and typing pass through to the bar; only the
+ * body itself is clickable (it waves or lifts its hat). `hidden` makes it duck behind the bar. With "Load animations"
+ * off there is no Chef at all, and three.js is never downloaded.
+ */
+export function ChefMascot(props: ChefMascotProps) {
+  const [animations] = useAnimations();
+  return animations ? <LiveChef {...props} /> : null;
+}
+
+function LiveChef({
+  hidden = false,
+  showcase = false,
+  scale = 44,
+  className = "",
+  ref,
+}: ChefMascotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ChefEngine | null>(null);
   const [ready, setReady] = useState(false);
@@ -35,8 +42,8 @@ export function ChefMascot({
   const above = Math.round(scale * 3.1);
   const below = Math.round(scale * 0.85);
 
-  const latest = useRef({ hidden, animated, showcase, size: { width, above, below, scale } });
-  latest.current = { hidden, animated, showcase, size: { width, above, below, scale } };
+  const latest = useRef({ hidden, showcase, size: { width, above, below, scale } });
+  latest.current = { hidden, showcase, size: { width, above, below, scale } };
 
   useImperativeHandle(ref, () => ({ play: (a) => engine.current?.play(a) }), []);
 
@@ -49,9 +56,9 @@ export function ChefMascot({
       try {
         const { createChef } = await import("./engine");
         if (gone) return;
-        const { hidden, animated, showcase, size } = latest.current;
+        const { hidden, showcase, size } = latest.current;
         // starts behind the bar, then pops up
-        engine.current = createChef(canvas, size, { hidden: hidden || animated, animated, showcase });
+        engine.current = createChef(canvas, size, { showcase });
         engine.current.setHidden(hidden);
         setReady(true);
       } catch (e) {
@@ -68,7 +75,6 @@ export function ChefMascot({
   }, []);
 
   useEffect(() => engine.current?.setHidden(hidden), [hidden]);
-  useEffect(() => engine.current?.setAnimated(animated), [animated]);
   useEffect(() => engine.current?.resize({ width, above, below, scale }), [width, above, below, scale]);
 
   useEffect(() => {

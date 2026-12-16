@@ -1,7 +1,7 @@
 "use client";
 
+import { useListingMutation } from "@/hooks/use-listing-mutation";
 import React, { useEffect, useRef, useState } from "react";
-import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import {
@@ -330,7 +330,7 @@ export function RegisterAgentDialog({
   const [pricingDraft, setPricingDraft] = useState<PricingDraft | undefined>();
   const [formNonce, setFormNonce] = useState(0);
   const [hydrated, setHydrated] = useState(false);
-  const registerAgent = useMutation(api.agents.register);
+  const registerAgent = useListingMutation(api.agents.register);
   const m = result?.manifest ?? (DEV_MODE ? devFallbackManifest : undefined);
 
   // An agent built with an older SDK still sends a description: start from it (the creator can edit it).
